@@ -110,8 +110,11 @@ final class JournalKeyboardUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 15))
         XCTAssertTrue(app.collectionViews["JournalCandidates"].waitForExistence(timeout: 10))
         field.typeText("ohayou\n")
+        let converted = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value CONTAINS %@", "おはよう"), object: field
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [converted], timeout: 5), .completed)
         let edited = field.value as? String
-        XCTAssertTrue(edited?.contains("おはよう") == true)
         dismissKeyboard(app)
         for _ in 0..<8 where !app.buttons["Save changes"].isHittable { app.swipeUp() }
         app.buttons["Save changes"].tap()
