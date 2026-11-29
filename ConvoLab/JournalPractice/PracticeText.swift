@@ -1,0 +1,49 @@
+import SwiftUI
+import UIKit
+
+struct PracticeText: UIViewRepresentable {
+    let text: String
+    let knownKanji: Set<Character>
+    var learner = false
+    var segments: [JournalSegment] = []
+    @Environment(\.journalTypography) private var typography
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false; view.isScrollEnabled = false
+        view.backgroundColor = .clear
+        view.textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 2, right: 0)
+        view.textContainer.lineFragmentPadding = 0
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        let size = typography.size
+        let font = learner ? typography.unscaledFont : (UIFont(name: "CrimsonPro-Regular", size: size + 2) ?? .systemFont(ofSize: size))
+        let pieces = segments.isEmpty ? [JournalSegment(text: text, reading: text, kind: .plain, suggestion: nil, suggestionReading: nil, explanation: nil, explanationReading: nil)] : segments
+        let content = NSMutableAttributedString()
+        for piece in pieces {
+            let document = StudyRubyDocument.parse(piece.reading, knownKanji: knownKanji)
+            let value = NSMutableAttributedString(attributedString: document.attributedString(pointSize: size, weight: .regular,
+                color: learner ? UIColor(red: 0.22, green: 0.35, blue: 0.18, alpha: 1) : JournalPopoverStyle.ink,
+                alignment: .left, extraLineSpacing: 6, font: font))
+            if !learner { JournalCorrectionFonts.applyJapanese(to: value, size: size) }
+            if piece.kind.isHighlighted { highlight(value, optional: piece.kind == .optional) }
+            JournalRubyTypography.compact(value)
+            content.append(value)
+        }
+        view.attributedText = content
+        view.accessibilityLabel = content.string
+    }
+
+    private func highlight(_ value: NSMutableAttributedString, optional: Bool) {
+        let range = NSRange(location: 0, length: value.length)
+        value.addAttributes([.backgroundColor: optional ? UIColor(red: 0.97, green: 0.94, blue: 0.82, alpha: 1) : UIColor(red: 0.98, green: 0.90, blue: 0.91, alpha: 1),
+            .underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: optional ? UIColor.systemBrown : UIColor.systemPink], range: range)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        guard let width = proposal.width else { return nil }
+        return uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+    }
+}
