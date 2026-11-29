@@ -35,13 +35,23 @@ nonisolated final class JournalPracticeNavigationFixture: @unchecked Sendable {
         case "select": phase = "explanation"
         case "ready", "another": phase = "exercise"; turns = [PracticeFixtureContent.question]
         case "answer":
-            phase = "feedback"
-            turns += [PracticeTurn(id: "answer", role: "learner", kind: "answer", text: request.text ?? "", blocks: [], segments: []), PracticeFixtureContent.feedback]
+            answer(request)
         case "message": turns.append(PracticeFixtureContent.clarification)
         case "next", "finish": phase = "complete"
         case "restart": phase = "topics"; turns = []
         default: break
         }
     }
+    private func answer(_ request: PracticeRequest) {
+        turns.append(PracticeTurn(id: request.requestId, role: "learner", kind: "answer", text: request.text ?? "", blocks: [], segments: []))
+        if request.text == "おもしろかったです" {
+            turns.append(PracticeTurn(id: "receipt", role: "tutor", kind: "correct", text: "正解[せいかい]！", blocks: [], segments: []))
+            turns.append(PracticeTurn(id: "next-question", role: "tutor", kind: "question", text: "Describe yesterday’s dinner.", blocks: [], segments: []))
+        } else {
+            phase = "feedback"
+            turns.append(PracticeFixtureContent.feedback)
+        }
+    }
+
 }
 #endif

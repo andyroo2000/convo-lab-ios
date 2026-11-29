@@ -3,15 +3,7 @@ import XCTest
 final class JournalPracticeUITests: XCTestCase {
     @MainActor
     func testTopicsLeadToExplanationDialogueFeedbackAndBackToJournal() {
-        let app = openEntry()
-        tap(app.buttons["Choose practice topics"], in: app)
-        let topic = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Past descriptions")).firstMatch
-        tap(topic, in: app)
-        XCTAssertTrue(topic.isSelected)
-        XCTAssertTrue(app.buttons["Start practice"].isEnabled)
-        tap(app.buttons["Start practice"], in: app)
-        XCTAssertTrue(app.navigationBars["Practice"].waitForExistence(timeout: 5))
-        tap(app.buttons["I understand"], in: app)
+        let app = startExercise()
         XCTAssertFalse(app.textViews["Talking about past experiences"].exists)
         let answer = app.textViews["Your answer"]
         tap(answer, in: app)
@@ -33,6 +25,33 @@ final class JournalPracticeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Practice finished"].waitForExistence(timeout: 5))
         tap(app.buttons["Back to Journal"], in: app)
         XCTAssertTrue(app.buttons["Contents"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testReviewedMatchShowsConfirmationAndNextQuestionTogether() {
+        let app = startExercise()
+        let answer = app.textViews["Your answer"]
+        tap(answer, in: app)
+        answer.typeText("omoshirokattadesu")
+        tap(app.buttons["Submit answer"].firstMatch, in: app)
+        XCTAssertTrue(app.textViews["正解！"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.textViews["Describe yesterday’s dinner."].exists)
+        XCTAssertFalse(app.buttons["Another example, please"].exists)
+        tap(app.buttons["Let’s move on"], in: app)
+        XCTAssertTrue(app.staticTexts["Practice finished"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor private func startExercise() -> XCUIApplication {
+        let app = openEntry()
+        tap(app.buttons["Choose practice topics"], in: app)
+        let topic = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Past descriptions")).firstMatch
+        tap(topic, in: app)
+        XCTAssertTrue(topic.isSelected)
+        XCTAssertTrue(app.buttons["Start practice"].isEnabled)
+        tap(app.buttons["Start practice"], in: app)
+        XCTAssertTrue(app.navigationBars["Practice"].waitForExistence(timeout: 5))
+        tap(app.buttons["I understand"], in: app)
+        return app
     }
 
     @MainActor private func openEntry() -> XCUIApplication {
