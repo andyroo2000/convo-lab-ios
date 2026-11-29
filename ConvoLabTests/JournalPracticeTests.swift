@@ -49,6 +49,7 @@ final class JournalPracticeTests: XCTestCase {
         let entry = JournalEntryModel(id: entryID, store: store)
         let analysis = JournalAnalysis(id: analysisID, sourceVersion: 1, status: .ready, result: nil, error: nil, updatedAt: "")
         let model = PracticeModel(entry: entry, analysis: analysis)
+        await model.restore()
         model.session = session(turns: [turn("question", kind: "question")])
         model.reply = "途中の答え"
         model.asking = true

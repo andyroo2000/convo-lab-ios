@@ -16,7 +16,7 @@ struct PracticeInvitation: View {
                 VStack(alignment: .leading, spacing: 16) {
                     PracticeText(text: "Would you like to work on a few points from this entry?", knownKanji: knownKanji)
                     if model.session == nil {
-                        Button("Choose practice topics") { Task { await model.prepare() } }.buttonStyle(PracticeButtonStyle()).disabled(model.sending)
+                        Button("Choose practice topics") { Task { await model.prepare() } }.buttonStyle(PracticeButtonStyle()).disabled(model.busy)
                     }
                 }
             }
@@ -28,8 +28,9 @@ struct PracticeInvitation: View {
                 } else { Button("Open practice") { opened = true }.buttonStyle(PracticeButtonStyle()) }
             }
             PracticeStatus(model: model)
-        }.task { await model.portraits() }
-            .task(id: model.session?.busy) { if !opened { await model.watch() } }
+        }.task { await model.restore(); await model.refresh(); await model.portraits() }
+            .task(id: "\(opened):\(model.session?.busy == true)") { if !opened { await model.watch() } }
+            .onDisappear { Task { await model.flush() } }
             .navigationDestination(isPresented: $opened) { PracticeView(model: model, knownKanji: knownKanji) }
     }
 }

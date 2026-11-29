@@ -6,23 +6,24 @@ struct PracticeEntry: View {
     let analysis: JournalAnalysis
     let knownKanji: Set<Character>
     let refresh: () async -> Bool
-    @State private var legacy: Bool
+    @State private var legacy: Bool?
 
     init(entry: JournalEntryModel, rootID: String, analysis: JournalAnalysis, knownKanji: Set<Character>, refresh: @escaping () async -> Bool) {
         self.entry = entry; self.rootID = rootID; self.analysis = analysis; self.knownKanji = knownKanji; self.refresh = refresh
-        let saved = Self.hasSavedAnswer(entry, analysis)
-        _legacy = State(initialValue: saved)
+
     }
     var body: some View {
-        if legacy {
+        Group {
+        if legacy == true {
             JournalConversationComposer(entry: entry, rootID: rootID, analysis: analysis, knownKanji: knownKanji) {
                 let loaded = await refresh()
                 if loaded { legacy = false }
                 return loaded
             }
-        } else {
+        } else if legacy == false {
             PracticeInvitation(entry: entry, analysis: analysis, knownKanji: knownKanji)
         }
+        }.task { if legacy == nil { legacy = Self.hasSavedAnswer(entry, analysis) } }
     }
     private static func hasSavedAnswer(_ entry: JournalEntryModel, _ analysis: JournalAnalysis) -> Bool {
         do {

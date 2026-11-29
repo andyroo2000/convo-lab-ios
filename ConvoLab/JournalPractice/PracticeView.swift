@@ -16,8 +16,9 @@ struct PracticeView: View {
                 PracticeStatus(model: model)
             }.frame(maxWidth: 900).padding(.horizontal, 18).padding(.vertical, 24).frame(maxWidth: .infinity)
         }.background(PracticeStyle.paper).navigationTitle("Practice").navigationBarTitleDisplayMode(.inline)
-            .task { await model.refresh(); await model.portraits(); await model.watch() }
+            .task { await model.refresh(); await model.portraits() }
             .task(id: model.session?.busy) { await model.watch() }
+            .onDisappear { Task { await model.flush() } }
             .environment(\.colorScheme, .light)
             .toolbar(.visible, for: .navigationBar)
             .modifier(PracticeKeyboardDock(model: model))
