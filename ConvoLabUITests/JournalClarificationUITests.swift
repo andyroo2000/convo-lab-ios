@@ -5,6 +5,7 @@ final class JournalClarificationUITests: XCTestCase {
     func testQuestionsReplaceEachOtherBeforeTheReplyAppears() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-test-fixture", "mode-navigation", "-journal-clarification-fixture", "-journal-slow-clarification", "-AppleInterfaceStyle", "Dark"]
+        app.launchArguments += ["-journal-saved-answer-fixture"]
         app.launch()
         XCTAssertTrue(app.buttons["app-mode-picker"].waitForExistence(timeout: 8))
         app.buttons["app-mode-picker"].tap()
@@ -20,7 +21,9 @@ final class JournalClarificationUITests: XCTestCase {
         hana.tap()
         let answer = app.textViews["Your answer"]
         for _ in 0..<3 where !answer.isHittable { app.swipeUp() }
-        answer.tap()
+        app.swipeUp()
+        answer.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        answer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Saved unfinished reply".count))
         answer.typeText("I drove while Molly looked up the movie.")
         app.buttons["Done"].tap()
         app.buttons["Submit"].tap()

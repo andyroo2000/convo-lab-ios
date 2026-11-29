@@ -182,7 +182,7 @@ final class ModeNavigationUITests: XCTestCase {
 
     @MainActor
     func testJournalAnswerBecomesAnIndependentUnlistedEntry() {
-        let app = launchShell()
+        let app = launchShell(arguments: ["-journal-saved-answer-fixture"])
         app.buttons["app-mode-picker"].tap()
         app.buttons["app-mode-journal"].tap()
         XCTAssertTrue(app.buttons["Contents"].waitForExistence(timeout: 5))
@@ -202,7 +202,8 @@ final class ModeNavigationUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Who did you watch it with?"].waitForExistence(timeout: 5))
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.6)).tap()
         let answer = app.textViews["Your answer"]
-        answer.tap()
+        answer.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        answer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Saved unfinished reply".count))
         answer.typeText("With a friend.")
         app.buttons["Done"].tap()
         app.buttons["Submit"].tap()
@@ -220,12 +221,13 @@ final class ModeNavigationUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchShell() -> XCUIApplication {
+    private func launchShell(arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [
             "-ui-test-fixture", "mode-navigation", "-AppleInterfaceStyle", "Dark",
             "-reading-theme", "system", "-reading-format", "Phone reader",
         ]
+        app.launchArguments += arguments
         app.launch()
         XCTAssertTrue(app.buttons["app-mode-picker"].waitForExistence(timeout: 8))
         return app

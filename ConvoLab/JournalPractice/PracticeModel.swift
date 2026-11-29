@@ -1,0 +1,137 @@
+import Foundation
+import Observation
+
+@MainActor @Observable
+final class PracticeModel {
+    nonisolated deinit {}
+    let service: JournalService
+    let entryID: String
+    let analysisID: String
+    private let directory: URL
+    private let persistence: PracticePersistence
+    @ObservationIgnored private var saving: Task<Void, Never>?
+    private(set) var loaded = false
+    var session: PracticeSession?
+    var draft = PracticeDraft()
+    var selected = Set<String>()
+    var error: String?
+    var sending = false
+    var tutorAvatar: String?
+    var narratorAvatar: String?
+    var asking = false
+
+    init(entry: JournalEntryModel, analysis: JournalAnalysis) {
+        service = entry.store.service; entryID = entry.id; analysisID = analysis.id
+        directory = entry.store.storage.directory
+        persistence = PracticePersistence(storage: PracticeStorage(directory: entry.store.storage.directory, entryID: entry.id, analysisID: analysis.id))
+    }
+    var busy: Bool { !loaded || sending || session?.busy == true || draft.pending != nil }
+    var step: String {
+        let question = session?.state.turns.last { $0.kind == "question" }?.id ?? "teaching"
+        return "\(session?.state.topicIndex ?? 0):\(question):\(asking)"
+    }
+    var showsComposer: Bool { (asking || session?.state.phase == "exercise") && session?.pendingText == nil }
+    var reply: String {
+        get { draft.replies[step] ?? "" }
+        set { draft.replies[step] = newValue; scheduleSave() }
+    }
+    func restore() async {
+        guard !loaded else { return }
+        do {
+            // Initialize storage for an archived entry on a fresh device while the account is active.
+            // Later background writes still refuse to recreate a directory removed at sign-out.
+            try service.checkSession()
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let saved = try await persistence.read(); try service.checkSession(); draft = saved
+        }
+        catch { self.error = "Practice could not be opened. Your saved replies have not been changed." }
+        loaded = true
+    }
+    func prepare() async {
+        guard loaded, !sending else { return }
+        await perform { try await self.service.preparePractice(entryID: self.entryID, analysisID: self.analysisID) }
+        await portraits()
+    }
+    func refresh() async {
+        guard let id = session?.id ?? draft.sessionID else { return }
+        await perform { try await self.service.practice(id) }
+    }
+    func watch() async {
+        while session?.busy == true && !Task.isCancelled {
+            do { try await Task.sleep(for: .seconds(1.5)); try service.checkSession() }
+            catch { return }
+            guard let id = session?.id else { return }
+            do { await accept(try await service.practice(id)) }
+            catch is CancellationError { return }
+            catch { self.error = error.localizedDescription; return }
+        }
+    }
+    func send(_ action: String) async {
+        guard let session, !busy else { return }
+        let text = ["answer", "message"].contains(action) ? reply : nil
+        if let text, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
+        draft.pending = PracticeRequest(requestId: UUID().uuidString.lowercased(), expectedVersion: session.version,
+            action: action, text: text, topicIds: action == "select" ? session.state.topics.map(\.id).filter(selected.contains) : nil)
+        await submitPending()
+    }
+    func retry() async {
+        if session == nil { await refresh() }
+        if draft.pending != nil { await submitPending(); return }
+        guard let id = session?.id else { await prepare(); return }
+        await perform { try await self.service.retryPractice(id) }
+    }
+    private func submitPending() async {
+        guard let id = session?.id ?? draft.sessionID, let input = draft.pending, !sending else { return }
+        let previousStep = step
+        await perform {
+            guard await self.flush() else { throw CocoaError(.fileWriteUnknown) }
+            let result = try await self.service.practiceTurn(id, input: input)
+            self.draft.pending = nil
+            if let text = input.text, self.draft.replies[previousStep] == text { self.draft.replies[previousStep] = "" }
+            self.asking = false
+            return result
+        }
+    }
+    private func perform(_ work: () async throws -> PracticeSession) async {
+        guard !sending else { return }
+        sending = true; error = nil
+        defer { sending = false }
+        do { await accept(try await work()) }
+        catch is CancellationError { }
+        catch { await rejected(error) }
+    }
+    private func rejected(_ failure: Error) async {
+        if case APIClientError.rejected(let status, _) = failure, [409, 422].contains(status) {
+            draft.pending = nil
+            guard await flush() else { return }
+            if let id = session?.id, let current = try? await service.practice(id) { await accept(current) }
+        }
+        if error == nil { error = failure.localizedDescription }
+    }
+    private func accept(_ value: PracticeSession) async {
+        if value.version >= (session?.version ?? 0) { session = value; draft.sessionID = value.id }
+        // A replay may return an older version; its acknowledged request must still be cleared on disk.
+        await flush()
+    }
+    private func scheduleSave() {
+        saving?.cancel()
+        saving = Task {
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            await save()
+        }
+    }
+    @discardableResult func flush() async -> Bool { saving?.cancel(); return await save() }
+    @discardableResult private func save() async -> Bool {
+        do { try service.checkSession(); try await persistence.write(draft); return true }
+        catch { self.error = "Your reply could not be saved on this device. Keep this screen open and retry."; return false }
+    }
+    func portraits() async {
+        guard tutorAvatar == nil || narratorAvatar == nil else { return }
+        do {
+            let preferences = try await service.tutorPreferences()
+            tutorAvatar = preferences.tutors.first { $0.id == (preferences.selectedId ?? "hana") }?.avatarUrl
+            let selection = try await service.audioState(entryID: entryID, analysisID: analysisID, revision: session?.replyRevision ?? 0)
+            narratorAvatar = try await service.voices().first { $0.id == selection.voiceId }?.avatarUrl
+        } catch { /* A failed portrait load is retried when practice is opened. */ }
+    }
+}

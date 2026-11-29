@@ -22,7 +22,7 @@ struct JournalConversationView: View {
                                          last: node.id == conversation.nodes.last?.id, refresh: { await conversation.load() })
             }
             if conversation.loaded, conversation.nodes.isEmpty, let analysis = root.analysis {
-                JournalConversationComposer(entry: root, rootID: root.id, analysis: analysis, knownKanji: knownKanji) { await conversation.load() }.id(analysis.id)
+                PracticeEntry(entry: root, rootID: root.id, analysis: analysis, knownKanji: knownKanji, refresh: { await conversation.load() }).id(analysis.id)
             }
         }.task { await conversation.load() }
     }
@@ -53,7 +53,7 @@ private struct JournalConversationReply: View {
                 .overlay { RoundedRectangle(cornerRadius: 16).stroke(Color.blue.opacity(0.12)) }
                 .accessibilityElement(children: .contain).accessibilityLabel("Conversation reply")
             if last, model.analysis?.status == .ready, !model.isEditing, let analysis = model.analysis {
-                JournalConversationComposer(entry: model, rootID: root.id, analysis: analysis, knownKanji: knownKanji, refresh: refresh).id(analysis.id)
+                PracticeEntry(entry: model, rootID: root.id, analysis: analysis, knownKanji: knownKanji, refresh: refresh).id(analysis.id)
             }
         }.onDisappear { model.clarification.cancel() }.task(id: node.revision) { await model.load(snapshot: node) }
             .task(id: "\(model.analysis?.id ?? ""):\(model.analysis?.status.rawValue ?? "")") { await model.poll() }

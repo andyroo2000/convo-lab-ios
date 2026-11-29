@@ -25,6 +25,7 @@ struct UITestModeNavigationFixture: View {
         defaults.removePersistentDomain(forName: suite)
         try? ReadingLocalStorage.remove(userID: Self.user.id)
         try? JournalDraftStorage.remove(userID: Self.user.id)
+        JournalPracticeNavigationFixture.seedLegacyAnswer(userID: Self.user.id)
         let model = AppModel(
             configuration: .init(apiBaseURL: baseURL),
             makeContainer: { _ in try Persistence.makeContainer(inMemory: true) },
