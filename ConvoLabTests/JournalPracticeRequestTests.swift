@@ -62,6 +62,19 @@ final class JournalPracticeRequestTests: XCTestCase {
         XCTAssertEqual(model.session?.version, 7)
         XCTAssertEqual(model.reply, "書きかけの答え")
     }
+    func testRefreshAndRetryDoNotInterruptAnInFlightOperation() async {
+        let model = await makeModel()
+        model.session = session(version: 4)
+        model.sending = true
+        MockURLProtocol.handler = { _ in
+            XCTFail("An in-flight operation must finish before another starts")
+            throw URLError(.cancelled)
+        }
+        await model.refresh()
+        await model.retry()
+        XCTAssertTrue(model.sending)
+        XCTAssertEqual(model.session?.version, 4)
+    }
     private func makeModel() async -> PracticeModel {
         let entry = JournalEntryModel(id: entryID, store: store)
         let analysis = JournalAnalysis(id: analysisID, sourceVersion: 1, status: .ready, result: nil, error: nil, updatedAt: "")

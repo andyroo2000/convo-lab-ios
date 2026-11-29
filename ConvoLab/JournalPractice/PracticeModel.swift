@@ -85,6 +85,7 @@ final class PracticeModel {
         }
     }
     private func perform(_ work: () async throws -> PracticeSession) async {
+        guard !sending else { return }
         sending = true; error = nil
         defer { sending = false }
         do { await accept(try await work()) }
