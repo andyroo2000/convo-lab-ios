@@ -75,6 +75,21 @@ final class JournalPracticeRequestTests: XCTestCase {
         XCTAssertTrue(model.sending)
         XCTAssertEqual(model.session?.version, 4)
     }
+    func testFailedSaveKeepsTheAnswerAndSpecificRecoveryMessageWithoutSending() async throws {
+        let model = await makeModel()
+        model.session = session(version: 4)
+        model.reply = "保存したい答え"
+        try FileManager.default.removeItem(at: store.storage.directory)
+        MockURLProtocol.handler = { _ in
+            XCTFail("A reply must be saved before it is sent")
+            throw URLError(.cancelled)
+        }
+        await model.send("answer")
+        XCTAssertEqual(model.reply, "保存したい答え")
+        XCTAssertNotNil(model.draft.pending)
+        XCTAssertEqual(model.error, "Your reply could not be saved on this device. Keep this screen open and retry.")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.storage.directory.path))
+    }
     private func makeModel() async -> PracticeModel {
         let entry = JournalEntryModel(id: entryID, store: store)
         let analysis = JournalAnalysis(id: analysisID, sourceVersion: 1, status: .ready, result: nil, error: nil, updatedAt: "")

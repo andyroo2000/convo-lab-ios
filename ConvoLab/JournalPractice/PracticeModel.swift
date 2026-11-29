@@ -44,7 +44,7 @@ final class PracticeModel {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let saved = try await persistence.read(); try service.checkSession(); draft = saved
         }
-        catch { self.error = "Your saved practice reply could not be read. Your original file has been preserved." }
+        catch { self.error = "Practice could not be opened. Your saved replies have not been changed." }
         loaded = true
     }
     func prepare() async {
@@ -87,7 +87,7 @@ final class PracticeModel {
             guard await self.flush() else { throw CocoaError(.fileWriteUnknown) }
             let result = try await self.service.practiceTurn(id, input: input)
             self.draft.pending = nil
-            if input.text != nil { self.draft.replies[previousStep] = "" }
+            if let text = input.text, self.draft.replies[previousStep] == text { self.draft.replies[previousStep] = "" }
             self.asking = false
             return result
         }
@@ -103,10 +103,10 @@ final class PracticeModel {
     private func rejected(_ failure: Error) async {
         if case APIClientError.rejected(let status, _) = failure, [409, 422].contains(status) {
             draft.pending = nil
-            await flush()
+            guard await flush() else { return }
             if let id = session?.id, let current = try? await service.practice(id) { await accept(current) }
         }
-        error = failure.localizedDescription
+        if error == nil { error = failure.localizedDescription }
     }
     private func accept(_ value: PracticeSession) async {
         if value.version >= (session?.version ?? 0) { session = value; draft.sessionID = value.id }
