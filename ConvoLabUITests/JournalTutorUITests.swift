@@ -56,7 +56,8 @@ final class JournalTutorUITests: XCTestCase {
         XCTAssertTrue(answer.isHittable)
         app.swipeUp()
         capture(app, "Tutor response notebook")
-        answer.tap()
+        answer.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        answer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Saved unfinished reply".count))
         let candidates = app.collectionViews["JournalCandidates"]
         XCTAssertTrue(candidates.waitForExistence(timeout: 8))
         answer.typeText("kazokuto")
@@ -85,6 +86,7 @@ final class JournalTutorUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-test-fixture", "mode-navigation", "-AppleInterfaceStyle", "Light", "-journal.typography.font", "klee", "-journal.typography.size", "20"]
         app.launchArguments += arguments
+        app.launchArguments += ["-journal-saved-answer-fixture"]
         app.launchEnvironment["JOURNAL_FIXTURE_AVATARS"] = ProcessInfo.processInfo.environment["JOURNAL_FIXTURE_AVATARS"]
         app.launch()
         XCTAssertTrue(app.buttons["app-mode-picker"].waitForExistence(timeout: 8))

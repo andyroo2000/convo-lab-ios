@@ -8,21 +8,19 @@ struct PracticeEntry: View {
     let refresh: () async -> Bool
     @State private var legacy: Bool?
 
-    init(entry: JournalEntryModel, rootID: String, analysis: JournalAnalysis, knownKanji: Set<Character>, refresh: @escaping () async -> Bool) {
-        self.entry = entry; self.rootID = rootID; self.analysis = analysis; self.knownKanji = knownKanji; self.refresh = refresh
-
-    }
     var body: some View {
         Group {
-        if legacy == true {
-            JournalConversationComposer(entry: entry, rootID: rootID, analysis: analysis, knownKanji: knownKanji) {
-                let loaded = await refresh()
-                if loaded { legacy = false }
-                return loaded
+            if legacy == true {
+                JournalConversationComposer(entry: entry, rootID: rootID, analysis: analysis, knownKanji: knownKanji) {
+                    let loaded = await refresh()
+                    if loaded { legacy = false }
+                    return loaded
+                }
+            } else if legacy == false {
+                PracticeInvitation(entry: entry, analysis: analysis, knownKanji: knownKanji)
+            } else {
+                ProgressView("Loading practice…")
             }
-        } else if legacy == false {
-            PracticeInvitation(entry: entry, analysis: analysis, knownKanji: knownKanji)
-        }
         }.task { if legacy == nil { legacy = Self.hasSavedAnswer(entry, analysis) } }
     }
     private static func hasSavedAnswer(_ entry: JournalEntryModel, _ analysis: JournalAnalysis) -> Bool {

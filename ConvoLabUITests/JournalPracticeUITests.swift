@@ -1,0 +1,58 @@
+import XCTest
+
+final class JournalPracticeUITests: XCTestCase {
+    @MainActor
+    func testTopicsLeadToExplanationDialogueFeedbackAndBackToJournal() {
+        let app = openEntry()
+        tap(app.buttons["Choose practice topics"], in: app)
+        let topic = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Past descriptions")).firstMatch
+        tap(topic, in: app)
+        XCTAssertTrue(topic.isSelected)
+        XCTAssertTrue(app.buttons["Start practice"].isEnabled)
+        tap(app.buttons["Start practice"], in: app)
+        XCTAssertTrue(app.navigationBars["Practice"].waitForExistence(timeout: 5))
+        tap(app.buttons["I understand"], in: app)
+        XCTAssertFalse(app.textViews["Talking about past experiences"].exists)
+        let answer = app.textViews["Your answer"]
+        tap(answer, in: app)
+        answer.typeText("omoshiroideshita")
+        XCTAssertEqual(answer.value as? String, "おもしろいでした")
+        tap(app.buttons["Submit answer"].firstMatch, in: app)
+        tap(app.buttons["Say something else"], in: app)
+        let message = app.textViews["Your message"]
+        tap(message, in: app)
+        message.typeText("doushite")
+        XCTAssertEqual(message.value as? String, "どうして")
+        tap(app.buttons["Cancel"].firstMatch, in: app)
+        XCTAssertFalse(message.exists)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Journal practice feedback"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        tap(app.buttons["Let’s move on"], in: app)
+        XCTAssertTrue(app.staticTexts["Practice finished"].waitForExistence(timeout: 5))
+        tap(app.buttons["Back to Journal"], in: app)
+        XCTAssertTrue(app.buttons["Contents"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor private func openEntry() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-test-fixture", "mode-navigation", "-journal-keyboard-keep", "-journal.keyboard.mode", "builtIn"]
+        app.launch()
+        XCTAssertTrue(app.buttons["app-mode-picker"].waitForExistence(timeout: 8))
+        app.buttons["app-mode-picker"].tap()
+        app.buttons["app-mode-journal"].tap()
+        XCTAssertTrue(app.buttons["Contents"].waitForExistence(timeout: 5))
+        app.buttons["Contents"].tap()
+        let entry = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "A movie night")).firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        entry.tap()
+        return app
+    }
+
+    @MainActor private func tap(_ element: XCUIElement, in app: XCUIApplication) {
+        XCTAssertTrue(element.waitForExistence(timeout: 8))
+        for _ in 0..<6 where !element.isHittable { app.swipeUp() }
+        element.tap()
+    }
+}

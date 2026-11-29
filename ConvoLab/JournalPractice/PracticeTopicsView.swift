@@ -19,8 +19,8 @@ struct PracticeTopicsView: View {
                                 PracticeText(text: topic.title, knownKanji: knownKanji)
                                 if topic.kind == "optional" { Text("Optional improvement").font(.caption).foregroundStyle(.secondary) }
                                 PracticeText(text: topic.reason, knownKanji: knownKanji)
-                            }
-                        }.padding(16).background(.white, in: .rect(cornerRadius: 10))
+                            }.allowsHitTesting(false)
+                        }.padding(16).contentShape(Rectangle()).background(.white, in: .rect(cornerRadius: 10))
                             .overlay(alignment: .leading) { Rectangle().fill(PracticeStyle.accent).frame(width: 3) }
                     }.buttonStyle(.plain).accessibilityAddTraits(model.selected.contains(topic.id) ? .isSelected : [])
                 }

@@ -7,6 +7,7 @@ final class PracticeModel {
     let service: JournalService
     let entryID: String
     let analysisID: String
+    private let directory: URL
     private let persistence: PracticePersistence
     @ObservationIgnored private var saving: Task<Void, Never>?
     private(set) var loaded = false
@@ -21,6 +22,7 @@ final class PracticeModel {
 
     init(entry: JournalEntryModel, analysis: JournalAnalysis) {
         service = entry.store.service; entryID = entry.id; analysisID = analysis.id
+        directory = entry.store.storage.directory
         persistence = PracticePersistence(storage: PracticeStorage(directory: entry.store.storage.directory, entryID: entry.id, analysisID: analysis.id))
     }
     var busy: Bool { !loaded || sending || session?.busy == true || draft.pending != nil }
@@ -35,7 +37,13 @@ final class PracticeModel {
     }
     func restore() async {
         guard !loaded else { return }
-        do { let saved = try await persistence.read(); try service.checkSession(); draft = saved }
+        do {
+            // Initialize storage for an archived entry on a fresh device while the account is active.
+            // Later background writes still refuse to recreate a directory removed at sign-out.
+            try service.checkSession()
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let saved = try await persistence.read(); try service.checkSession(); draft = saved
+        }
         catch { self.error = "Your saved practice reply could not be read. Your original file has been preserved." }
         loaded = true
     }

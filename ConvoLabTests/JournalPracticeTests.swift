@@ -49,9 +49,14 @@ final class JournalPracticeTests: XCTestCase {
         let entry = JournalEntryModel(id: entryID, store: store)
         let analysis = JournalAnalysis(id: analysisID, sourceVersion: 1, status: .ready, result: nil, error: nil, updatedAt: "")
         let model = PracticeModel(entry: entry, analysis: analysis)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.storage.directory.path))
         await model.restore()
+        XCTAssertNil(model.error)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.storage.directory.path))
         model.session = session(turns: [turn("question", kind: "question")])
         model.reply = "途中の答え"
+        let saved = await model.flush()
+        XCTAssertTrue(saved)
         model.asking = true
         model.reply = "もう少し説明してください。"
         model.session = session(turns: [turn("question", kind: "question"), turn("clarify", kind: "message")])
