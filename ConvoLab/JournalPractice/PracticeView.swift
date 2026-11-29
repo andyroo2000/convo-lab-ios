@@ -6,6 +6,16 @@ struct PracticeView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        ScrollViewReader { reader in
+            practice.onChange(of: model.session?.state.turns.last?.id) {
+                guard let turns = model.session?.state.turns else { return }
+                let receipt = turns.last?.kind == "question" ? turns.dropLast().last : turns.last
+                if let receipt, receipt.kind == "correct" { reader.scrollTo(receipt.id, anchor: .top) }
+            }
+        }
+    }
+
+    private var practice: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 if let session = model.session {
@@ -43,7 +53,7 @@ struct PracticeView: View {
                     PracticeText(text: turn.text, knownKanji: knownKanji, learner: turn.role == "learner", segments: turn.segments)
                     PracticeExamples(blocks: turn.blocks, knownKanji: knownKanji)
                 }
-            }
+            }.id(turn.id)
         }
         if let pending = session.pendingText {
             PracticeBubble(learner: true, avatar: model.narratorAvatar) { PracticeText(text: pending, knownKanji: knownKanji, learner: true) }

@@ -28,6 +28,8 @@ struct PracticeActions: View {
         }
         if model.session?.state.phase == "feedback" {
             Button("Another example, please") { Task { await model.send("another") } }.buttonStyle(PracticeButtonStyle())
+        }
+        if let state = model.session?.state, state.phase == "feedback" || state.turns.contains(where: { $0.kind == "correct" }) {
             Button("Let’s move on") { Task { await model.send("next") } }.buttonStyle(PracticeButtonStyle(secondary: true))
         }
         Button("Say something else") { model.asking = true }.buttonStyle(PracticeButtonStyle(secondary: true))
