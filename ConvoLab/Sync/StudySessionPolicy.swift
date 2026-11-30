@@ -159,12 +159,14 @@ struct LoadedStudyReviewQueue {
 
     func counts(overview: StudyOverview?, newlyFailed: Set<String>, retained: Set<String>,
                 resolved: Set<String>) -> (failed: Int, remaining: Int) {
-        let knownExisting = failed.union(retained).subtracting(resolved).subtracting(newlyFailed)
-        let serverFailures = overview?.failedCount ?? overview?.failedDueCount ?? 0
-        let failures = max(knownExisting.count, serverFailures - resolved.count) + newlyFailed.count
-        let pendingFailures = newlyFailed.union(retained)
+        let pendingFailures = newlyFailed
+        let loadedRetries = failed.subtracting(resolved)
+        // The outbox adjusts a stale overview; it does not define this session’s red count.
+        let serverDueRetries = max(0, (overview?.failedDueCount ?? 0) - retained.union(resolved).count)
+        let dueRetries = max(loadedRetries.count, serverDueRetries)
+        let historicalRetries = max(0, dueRetries - loadedRetries.intersection(pendingFailures).count)
         let due = max(ordinary.subtracting(pendingFailures).count, overview?.dueCount ?? 0)
-        return (failures, due + newCards.subtracting(pendingFailures).count)
+        return (pendingFailures.count, due + historicalRetries + newCards.subtracting(pendingFailures).count)
     }
 }
 

@@ -370,19 +370,42 @@ final class StudySessionCountsTests: XCTestCase {
         let ordinary = makeCard(id: "due", queueState: "review")
         let queue = LoadedStudyReviewQueue([initial, recent, ordinary])
         let overview = makeOverview(.init(dueCount: 7, failedCount: 3))
-        let pending = queue.counts(overview: overview, newlyFailed: [recent.id], retained: [initial.id], resolved: [])
-        XCTAssertEqual(pending.failed, 4)
+        let pending = queue.counts(overview: overview, newlyFailed: [initial.id, recent.id], retained: [initial.id], resolved: [])
+        XCTAssertEqual(pending.failed, 2)
         XCTAssertEqual(pending.remaining, 7)
         let resolved = queue.counts(overview: overview, newlyFailed: [], retained: [], resolved: [initial.id, recent.id])
-        XCTAssertEqual(resolved.failed, 1)
+        XCTAssertEqual(resolved.failed, 0)
         XCTAssertEqual(resolved.remaining, 7)
+    }
+
+    func testHeaderRestartCountsDueHistoricalFailuresAsGreenAndOmitsFutureFailures() {
+        let retry = makeCard(id: "retry", queueState: "relearning", failedAt: .now)
+        let overview = makeOverview(.init(dueCount: 0, failedCount: 8))
+        let queue = LoadedStudyReviewQueue([retry])
+        let restarted = queue.counts(overview: overview, newlyFailed: [], retained: [], resolved: [])
+        XCTAssertEqual(restarted.failed, 0)
+        XCTAssertEqual(restarted.remaining, 1)
+        let empty = LoadedStudyReviewQueue().counts(overview: overview, newlyFailed: [], retained: [], resolved: [])
+        XCTAssertEqual(empty.failed + empty.remaining, 0)
+    }
+
+    func testHeaderAdjustsStaleOverviewAfterReviewAndRestart() {
+        let overview = makeOverview(.init(dueCount: 0, failedCount: 1, failedDueCount: 1))
+        let queue = LoadedStudyReviewQueue()
+        let waiting = queue.counts(overview: overview, newlyFailed: ["retry"], retained: ["retry"], resolved: [])
+        XCTAssertEqual(waiting.failed, 1)
+        XCTAssertEqual(waiting.remaining, 0)
+        let restarted = queue.counts(overview: overview, newlyFailed: [], retained: ["retry"], resolved: [])
+        XCTAssertEqual(restarted.failed + restarted.remaining, 0)
+        let passed = queue.counts(overview: overview, newlyFailed: [], retained: [], resolved: ["retry"])
+        XCTAssertEqual(passed.failed + passed.remaining, 0)
     }
 
     func testHeaderCountsWithoutAnOverviewIncludeUnloadedRetriesAndOnlyUnfailedNewCards() {
         let newCard = makeCard(id: "new", queueState: "new")
         let retry = makeCard(id: "retry", queueState: "review")
         let queue = LoadedStudyReviewQueue([newCard, retry])
-        let offline = queue.counts(overview: nil, newlyFailed: [retry.id], retained: ["delayed"], resolved: [])
+        let offline = queue.counts(overview: nil, newlyFailed: [retry.id, "delayed"], retained: ["delayed"], resolved: [])
         XCTAssertEqual(offline.failed, 2)
         XCTAssertEqual(offline.remaining, 1)
     }

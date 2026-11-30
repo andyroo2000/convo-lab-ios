@@ -118,7 +118,7 @@ final class StudyStore {
     var reviewQueueCounts: (failed: Int, remaining: Int) {
         let page = cards
         return reviewQueueCache.counts(indexPage: { LoadedStudyReviewQueue(page) }, overview: overview,
-                                       newlyFailed: newlyFailedCardIDs, retained: retainedFailedCardIDs,
+                                       newlyFailed: sessionFailedCardIDs, retained: retainedFailedCardIDs,
                                        resolved: resolvedFailedCardIDs)
     }
     func reviewProgress(for history: StudyReviewHistory) -> StudyCardProgress {
@@ -184,7 +184,9 @@ final class StudyStore {
     var lastSyncAt: Date?
     var sessionInitialCardCount = 0
     var sessionCompletedCardIDs: Set<String> = []
-    var sessionFailedCardIDs: Set<String> = []
+    var sessionFailedCardIDs: Set<String> = [] {
+        didSet { reviewQueueCache.invalidate() }
+    }
     var sessionKind = "reviews"
     var reviewOutboxRevision = 0
     var manualDraftOutboxRevision = 0
