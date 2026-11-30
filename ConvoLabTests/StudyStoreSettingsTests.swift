@@ -221,14 +221,14 @@ extension StudyStoreTests {
         let container = try Persistence.makeContainer(inMemory: true)
         let client = makeClient { request in
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-            return (response, Data(#"{"dueCount":5,"newCount":0,"reviewCount":7,"failedCount":2,"newCardsPerDay":20}"#.utf8))
+            return (response, Data(#"{"dueCount":5,"newCount":0,"reviewCount":7,"failedCount":2,"failedDueCount":2,"newCardsPerDay":20}"#.utf8))
         }
         let store = makeSettingsStore(in: container, client: client)
         store.resolvedFailedCardIDs = ["already-acknowledged"]
         await store.refreshOverview()
         XCTAssertTrue(store.resolvedFailedCardIDs.isEmpty)
-        XCTAssertEqual(store.reviewQueueCounts.failed, 2)
-        XCTAssertEqual(store.reviewQueueCounts.remaining, 5)
+        XCTAssertEqual(store.reviewQueueCounts.failed, 0)
+        XCTAssertEqual(store.reviewQueueCounts.remaining, 7)
     }
 
     @MainActor
@@ -240,6 +240,7 @@ extension StudyStoreTests {
         await deferred.waitUntilPending()
         store.reviewOutboxRevision &+= 1
         store.newlyFailedCardIDs.insert("graded-while-refreshing")
+        store.sessionFailedCardIDs.insert("graded-while-refreshing")
         deferred.succeed(with: Self.response(data: Data(
             #"{"dueCount":8,"newCount":0,"reviewCount":8,"failedCount":0,"newCardsPerDay":20}"#.utf8
         )))
