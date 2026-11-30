@@ -371,11 +371,22 @@ final class StudySessionCountsTests: XCTestCase {
         let queue = LoadedStudyReviewQueue([initial, recent, ordinary])
         let overview = makeOverview(.init(dueCount: 7, failedCount: 3))
         let pending = queue.counts(overview: overview, newlyFailed: [recent.id], retained: [initial.id], resolved: [])
-        XCTAssertEqual(pending.failed, 4)
+        XCTAssertEqual(pending.failed, 2)
         XCTAssertEqual(pending.remaining, 7)
         let resolved = queue.counts(overview: overview, newlyFailed: [], retained: [], resolved: [initial.id, recent.id])
-        XCTAssertEqual(resolved.failed, 1)
+        XCTAssertEqual(resolved.failed, 0)
         XCTAssertEqual(resolved.remaining, 7)
+    }
+
+    func testHeaderRestartCountsDueHistoricalFailuresAsGreenAndOmitsFutureFailures() {
+        let retry = makeCard(id: "retry", queueState: "relearning", failedAt: .now)
+        let overview = makeOverview(.init(dueCount: 0, failedCount: 8))
+        let queue = LoadedStudyReviewQueue([retry])
+        let restarted = queue.counts(overview: overview, newlyFailed: [], retained: [], resolved: [])
+        XCTAssertEqual(restarted.failed, 0)
+        XCTAssertEqual(restarted.remaining, 1)
+        let empty = LoadedStudyReviewQueue().counts(overview: overview, newlyFailed: [], retained: [], resolved: [])
+        XCTAssertEqual(empty.failed + empty.remaining, 0)
     }
 
     func testHeaderCountsWithoutAnOverviewIncludeUnloadedRetriesAndOnlyUnfailedNewCards() {
