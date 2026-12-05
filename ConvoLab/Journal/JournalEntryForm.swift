@@ -14,9 +14,7 @@ struct JournalEntryForm: View {
             JournalPaper(draft: model.draft, writing: true) {
                 JournalWritingField(text: writingBinding(), label: "Journal entry", requestChoice: model.draft != nil)
             }
-            if let status = model.syncStatus {
-                Text(status).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("JournalSyncStatus")
-            }
+            JournalDraftSyncStatus(status: model.syncStatus)
             if exceedsLimit {
                 Text("Keep the entry within 20,000 characters. Your full text is saved on this device.")
                     .font(.footnote).foregroundStyle(.red)
@@ -30,4 +28,20 @@ struct JournalEntryForm: View {
         Binding(get: { model.draft?.body ?? "" }, set: { value in model.change { $0.body = value } })
     }
 
+}
+
+struct JournalDraftSyncStatus: View {
+    let status: String?
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            // Measure the longest message at the current width and Dynamic Type size.
+            Text("Not saved on this device").hidden().accessibilityHidden(true)
+            if let status {
+                Text(status).accessibilityIdentifier("JournalSyncStatus")
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+    }
 }
