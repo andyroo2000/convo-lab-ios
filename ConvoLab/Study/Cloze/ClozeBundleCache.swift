@@ -11,9 +11,7 @@ struct ClozeBundleCache {
     }
 
     func load(_ leaseID: String) throws -> ClozePreparedLease {
-        let lease = try StorageCodec.decoder.decode(ClozePreparedLease.self, from: Data(contentsOf: file(leaseID)))
-        guard lease.id == leaseID else { throw CacheError.identityMismatch }
-        return lease
+        try decode(Data(contentsOf: file(leaseID)), expectedID: leaseID)
     }
 
     func store(_ lease: ClozePreparedLease) throws {
@@ -40,13 +38,21 @@ struct ClozeBundleCache {
     }
 
     private func readableBundle(_ leaseID: String) throws -> ClozePreparedLease? {
-        do { return try load(leaseID) }
+        // File protection and other I/O failures are retryable; never classify them as corruption.
+        let bytes = try Data(contentsOf: file(leaseID))
+        do { return try decode(bytes, expectedID: leaseID) }
         catch {
             let damaged = file(leaseID)
             let preserved = directory.appending(path: damaged.lastPathComponent + ".damaged-" + UUID().uuidString)
             try FileManager.default.moveItem(at: damaged, to: preserved)
             return nil
         }
+    }
+
+    private func decode(_ data: Data, expectedID: String) throws -> ClozePreparedLease {
+        let lease = try StorageCodec.decoder.decode(ClozePreparedLease.self, from: data)
+        guard lease.id == expectedID else { throw CacheError.identityMismatch }
+        return lease
     }
 
     private func canonicalData(_ lease: ClozePreparedLease) throws -> Data {

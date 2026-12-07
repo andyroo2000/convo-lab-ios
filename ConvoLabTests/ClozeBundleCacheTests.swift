@@ -130,6 +130,49 @@ final class ClozeBundleCacheTests: XCTestCase {
     }
 
     @MainActor
+    func testUnreadableBundleIsNotDisplaced() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = ClozeBundleCache(directory: root)
+        // Reading a directory as Data fails before decoding, just like a protected/unreadable file.
+        try FileManager.default.createDirectory(at: cache.file("lease"), withIntermediateDirectories: true)
+        XCTAssertThrowsError(try cache.store(fixture()))
+        let names = try FileManager.default.contentsOfDirectory(atPath: root.path)
+        XCTAssertEqual(names, [cache.file("lease").lastPathComponent])
+    }
+
+    @MainActor
+    func testRecoveringAnotherAccountDoesNotSwitchTheActiveAccount() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let outbox = ClozeOfflineOutbox(api: APIClient(baseURL: URL(string: "https://example.test")!), root: root)
+        try outbox.activate(userID: 1)
+        try outbox.update { $0.preparing["target"] = "stable" }
+        try ClozeLocalStorage(userID: 2, root: root).save(ClozeLocalSnapshot())
+        XCTAssertNotNil(try outbox.recoverAccount(userID: 2))
+        XCTAssertEqual(outbox.activeUserID, 1)
+        XCTAssertEqual(outbox.state.preparing["target"], "stable")
+    }
+
+    @MainActor
+    func testMigrationPreservesPendingReceiptWhoseOldBundleIsMissing() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = ClozeLocalStorage(userID: 1, root: root)
+        let event = ClozeOfflineEvent(id: "receipt", attemptId: "attempt", cardId: "card", contextId: nil,
+                                     contextRevision: nil, kind: .audio, shownAt: Date(timeIntervalSince1970: 1000), timeZone: "UTC")
+        var legacy = ClozeLocalSnapshot()
+        legacy.legacyLeases["target"] = fixture(id: "latest")
+        legacy.pending = [.init(targetID: "target", leaseID: "missing-old", event: event)]
+        try storage.save(legacy)
+        let migrated = try storage.load()
+        XCTAssertEqual(migrated.pending.first?.leaseID, "missing-old")
+        XCTAssertEqual(migrated.pending.first?.event, event)
+        XCTAssertThrowsError(try storage.bundles.load("missing-old"))
+        XCTAssertEqual(try storage.bundles.load("latest").id, "latest")
+    }
+
+    @MainActor
     private func fixture(id: String = "lease") -> ClozePreparedLease {
         let target = ClozeTarget(id: "target", label: "延期", sense: "postpone", timeZone: "UTC",
                                  policy: .null, policyVersion: 1, evidence: .null, cards: [])

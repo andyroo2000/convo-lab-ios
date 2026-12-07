@@ -63,8 +63,10 @@ final class ClozeOfflineOutbox {
         let candidate = ClozeLocalStorage(userID: userID, root: storageRoot)
         let preserved = try candidate.preserveForRecovery()
         // A failed move leaves the current account and its durable state usable.
-        deactivate()
-        try activate(userID: userID)
+        if activeUserID == userID {
+            deactivate()
+            try activate(userID: userID)
+        }
         return preserved
     }
 
