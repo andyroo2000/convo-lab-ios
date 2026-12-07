@@ -31,6 +31,8 @@ struct ClozeStudyReviewView: View {
                 if session.revealed { grades } else {
                     Button("Reveal answer") { reveal() }.buttonStyle(StudyRevealButtonStyle())
                 }
+            } else if session.completed {
+                Text("Review saved").foregroundStyle(.secondary)
             } else if session.busy {
                 ProgressView("Preparing review…")
             } else {

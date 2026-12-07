@@ -5,6 +5,7 @@ import Foundation
 final class ClozeReviewSession {
     private(set) var prompt: ClozeFrozenPrompt?
     private(set) var busy = false
+    private(set) var completed = false
     var error: String?
     private var generation = 0
     private var accountGeneration: Int?
@@ -14,6 +15,7 @@ final class ClozeReviewSession {
     func begin(card: StudyCard, practice: Bool, store: StudyStore) async {
         guard !busy else { return }
         busy = true
+        completed = false
         error = nil
         let current = generation
         let account = store.accountActivationGeneration
@@ -38,6 +40,7 @@ final class ClozeReviewSession {
         let frozen = try currentPrompt(store: store)
         let result = try store.gradeClozeReview(targetID: frozen.targetID, rating: rating)
         prompt = nil
+        completed = true
         generation += 1
         return result
     }
@@ -49,7 +52,7 @@ final class ClozeReviewSession {
             let face = revealed ? frozen.card.presentation.back : frozen.card.presentation.front
             guard let remote = face.audioURL, let local = await store.playableMediaURL(for: remote) else { return }
             let current = try currentPrompt(store: store)
-            guard current.event.id == frozen.event.id, !Task.isCancelled else { return }
+            guard current.event.id == frozen.event.id, !Task.isCancelled, !player.isBlockedByLongFormAudio else { return }
             try store.clozeStudy.outbox.recordPlayback(targetID: frozen.targetID, surface: surface)
             player.play(url: local, trackID: "cloze-\(frozen.event.attemptId)-\(surface.rawValue)")
         } catch { self.error = error.localizedDescription }

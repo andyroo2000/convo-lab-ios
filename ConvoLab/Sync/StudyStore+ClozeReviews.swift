@@ -39,11 +39,7 @@ extension StudyStore {
         let targets = Set(clozeStudy.outbox.state.pending.map(\.targetID))
             .union(clozeStudy.outbox.state.playbacks.map(\.targetID))
         try await clozeStudy.outbox.flush { outcome in
-            try self.invalidateClozeProjection(outcome)
-            try await self.pullCardChangesForProgressionRevalidation(userID: userID, activationGeneration: generation)
-            // Playback uses this callback only for canonical sync, never to increment grading counters.
-            if outcome.status == "practice" { self.removeClozeCompletion(attemptID: outcome.attemptId) }
-            for id in outcome.invalidatedReviewIds { self.removeClozeCompletion(attemptID: id) }
+            try await self.reconcileClozeOutcome(outcome, userID: userID, generation: generation)
         }
         guard isCurrentActivation(userID, generation: generation) else { throw CancellationError() }
         try clozeStudy.outbox.update { snapshot in
@@ -54,6 +50,20 @@ extension StudyStore {
         loadLocalCards(userID: userID)
         loadLibraryCards(userID: userID)
         await refreshOverview()
+    }
+
+    private func reconcileClozeOutcome(_ outcome: ClozeOfflineOutcome, userID: Int, generation: Int) async throws {
+        try invalidateClozeProjection(outcome)
+        if Self.clozeOutcomeChangesSchedule(outcome) {
+            try await pullCardChangesForProgressionRevalidation(userID: userID, activationGeneration: generation)
+        }
+        // Playback uses this callback only for canonical sync, never to increment grading counters.
+        if outcome.status == "practice" { removeClozeCompletion(attemptID: outcome.attemptId) }
+        for id in outcome.invalidatedReviewIds { removeClozeCompletion(attemptID: id) }
+    }
+
+    static func clozeOutcomeChangesSchedule(_ outcome: ClozeOfflineOutcome) -> Bool {
+        ["graded", "practice"].contains(outcome.status) || !outcome.invalidatedReviewIds.isEmpty
     }
 
     private func invalidateClozeProjection(_ outcome: ClozeOfflineOutcome) throws {

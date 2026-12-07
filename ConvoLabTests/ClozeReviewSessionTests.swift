@@ -16,6 +16,7 @@ final class ClozeReviewSessionTests: XCTestCase {
         XCTAssertTrue(session.revealed)
         let result = try session.grade(.good, store: store)
         XCTAssertFalse(result.practice)
+        XCTAssertTrue(session.completed)
         XCTAssertEqual(store.clozeStudy.outbox.state.pending.count, 3)
         XCTAssertEqual(try store.reviewOutbox.pendingDeliverableCount(), 0)
         XCTAssertEqual(store.sessionCompletedCardIDs, [fixture.card.id])
@@ -82,4 +83,16 @@ final class ClozeReviewSessionTests: XCTestCase {
         XCTAssertEqual(try fixture.store.reviewOutbox.pendingDeliverableCount(), 0)
         XCTAssertTrue(fixture.store.sessionCompletedCardIDs.isEmpty)
     }
+
+    @MainActor
+    func testOnlyScheduleChangingAcknowledgementsRequireCanonicalPull() {
+        for status in ["started", "revealed", "preview", "recorded"] {
+            XCTAssertFalse(StudyStore.clozeOutcomeChangesSchedule(.init(attemptId: "attempt", status: status, reason: nil, invalidatedReviewIds: [])))
+        }
+        for status in ["graded", "practice"] {
+            XCTAssertTrue(StudyStore.clozeOutcomeChangesSchedule(.init(attemptId: "attempt", status: status, reason: nil, invalidatedReviewIds: [])))
+        }
+        XCTAssertTrue(StudyStore.clozeOutcomeChangesSchedule(.init(attemptId: "attempt", status: "started", reason: nil, invalidatedReviewIds: ["older"])))
+    }
+
 }

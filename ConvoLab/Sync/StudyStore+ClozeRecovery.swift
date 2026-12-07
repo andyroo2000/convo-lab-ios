@@ -12,6 +12,7 @@ extension StudyStore {
             + libraryCards.filter(\.requiresClozeAttempt)
         let cardsByID = Dictionary(originals.map { ($0.reviewCardID, $0) }, uniquingKeysWith: { _, latest in latest })
         let canonical = try await canonicalClozeRecoveryCards(Array(cardsByID.keys), userID: userID, generation: generation)
+        // MainActor stays synchronous from this guard through the archive; new work cannot interleave.
         guard try clozeRecoveryFingerprint() == fingerprint else { throw ClozeProjectionError.pendingReviews }
         // Do not discard missing-card cases; their backup needs an explicit repair decision.
         guard Set(canonical.map(\.reviewCardID)) == Set(cardsByID.keys) else { throw ClozeProjectionError.unavailable }
@@ -20,6 +21,8 @@ extension StudyStore {
             try upsertLocalCard(local.preservingSchedule(from: card), markedDirty: false)
         }
         try context.save()
+        // If archiving fails, the outbox remains authoritative and its overlay is retained.
+        // Saving canonical schedules first also makes retry safe after a crash between the two stores.
         _ = try clozeStudy.recover()
         localCardRepository.clearDecodedCache()
         invalidatedClozeReviewIDs.formUnion(clozeSessionGrades.keys)

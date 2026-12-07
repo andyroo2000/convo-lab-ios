@@ -20,6 +20,7 @@ struct StudySessionView: View {
     @Environment(\.appModeDestination) private var appModeDestination
 
     @State private var showingAnswer = false
+    @State private var clozePresentationID = UUID()
     @State private var gradeFeedback: (card: StudyCard, rating: ReviewRating)?
     @State private var promptFile: (recording: StudyPromptRecording, file: URL)?
     @State private var cardTimer = StudySessionCardTimer(startedAt: .now)
@@ -163,7 +164,7 @@ struct StudySessionView: View {
             ClozeStudyReviewView(store: store, player: player, card: card, practice: practiceMode) { result, rating in
                 completeClozeReview(result, rating: rating)
             }
-            .id(card.id)
+            .id("\(card.id):\(clozePresentationID)")
         } else if let card {
             if practiceMode {
                 Text("Practice only · results won’t affect your review schedule")
@@ -926,6 +927,7 @@ struct StudySessionView: View {
     private func completeClozeReview(_ result: ClozeLocalGradeResult, rating: ReviewRating) {
         if practiceMode {
             practiceCards = StudySessionPracticeQueue.applying(rating, to: practiceCards ?? [])
+            clozePresentationID = UUID()
         } else if !result.practice {
             reviewHistory.records.append(StudySessionReviewRecord(
                 id: result.event.attemptId, cardBefore: result.before, cardAfter: result.after,
