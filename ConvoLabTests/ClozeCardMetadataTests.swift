@@ -12,7 +12,10 @@ final class ClozeCardMetadataTests: XCTestCase {
             mode: nil, dueAt: nil, timeZone: .gmt, now: Date(timeIntervalSince1970: 1001)).card
         let edited = StudyCardEditorProjection.updating(suspended, with: StudyCardDraft(card: suspended),
             at: Date(timeIntervalSince1970: 1002)).card
-        for value in [restored, renamed, scheduled, suspended, edited, edited.replacingVariantStatus("available")] {
+        let preserved = original.preservingSchedule(from: scheduled)
+        XCTAssertEqual(preserved.state, scheduled.state)
+        XCTAssertEqual(preserved.updatedAt, scheduled.updatedAt)
+        for value in [restored, renamed, scheduled, suspended, edited, preserved, edited.replacingVariantStatus("available")] {
             XCTAssertEqual(value.clozeTargetId, "target")
             XCTAssertEqual(value.requiredReviewCapability, "rotating_cloze_v1")
             XCTAssertTrue(value.requiresClozeAttempt)
@@ -32,6 +35,13 @@ final class ClozeCardMetadataTests: XCTestCase {
         let reconciled = legacy.resolvingProgressionMetadata(fallingBackTo: card())
         XCTAssertEqual(reconciled.clozeTargetId, "target")
         XCTAssertTrue(reconciled.requiresClozeAttempt)
+        object["clozeTargetId"] = NSNull()
+        object["requiredReviewCapability"] = NSNull()
+        let cleared = try StorageCodec.decoder.decode(StudyCard.self, from: JSONSerialization.data(withJSONObject: object))
+            .resolvingProgressionMetadata(fallingBackTo: card())
+        XCTAssertNil(cleared.clozeTargetId)
+        XCTAssertNil(cleared.requiredReviewCapability)
+        XCTAssertFalse(cleared.requiresClozeAttempt)
     }
 
     @MainActor
