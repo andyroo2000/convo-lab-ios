@@ -13,7 +13,7 @@ final class ClozeOfflineOutbox {
     private(set) var activeUserID: Int?
 
     var pendingTargetIDs: Set<String> {
-        Set(state.pending.map(\.targetID)).union(state.playbacks.map(\.targetID)).union(state.reports.map(\.targetID))
+        Set(state.pending.map(\.targetID)).union(state.playbacks.map(\.targetID)).union(state.reports.map(\.targetID)).union(state.undos.map(\.targetID))
     }
 
     init(api: APIClient, root: URL = URL.applicationSupportDirectory.appending(path: "RotatingCloze")) {
@@ -49,6 +49,7 @@ final class ClozeOfflineOutbox {
         try ClozePendingIdentity.validate(next.pending, replacing: state.pending)
         try ClozePendingIdentity.validatePlaybacks(next.playbacks, replacing: state.playbacks)
         try ClozePendingIdentity.validateReports(next.reports, replacing: state.reports)
+        try ClozePendingUndo.validate(next.undos, replacing: state.undos)
         ClozeLocalRetention.trimOutcomes(&next)
         try storage.save(next)
         state = next
@@ -116,6 +117,9 @@ final class ClozeOfflineOutbox {
             }
             for index in next.playbacks.indices where next.playbacks[index].attemptID == attemptID {
                 next.playbacks[index].rejection = nil
+            }
+            for index in next.undos.indices where next.undos[index].attemptID == attemptID {
+                next.undos[index].rejection = nil
             }
             for index in next.reports.indices where next.reports[index].attemptID == attemptID {
                 next.reports[index].rejection = nil

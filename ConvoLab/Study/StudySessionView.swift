@@ -31,6 +31,7 @@ struct StudySessionView: View {
     @State private var undoActions: [StudyUndoAction] = []
     @State private var isUndoing = false
     @State private var undoErrorMessage: String?
+    @State private var clozeUndoQueued = false
     @State private var answerRestoredByUndoCardID: String?
     @State private var lessonPreview = true
     @State private var lessonPreviewIndex = 0
@@ -241,10 +242,15 @@ struct StudySessionView: View {
         sessionContent
         .background {
             ShakeDetector(
-                isEnabled: editingCard == nil && !practiceMode && !displayingCompletion
+                isEnabled: editingCard == nil && !practiceMode
             ) {
                 Task { await undoLastAction() }
             }
+        }
+        .alert("Undo waiting to sync", isPresented: $clozeUndoQueued) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Your undo request is saved. This word will wait until ConvoLab confirms its restored schedule. Other words remain available.")
         }
         .accessibilityAction(named: Text("Undo Last Study Action")) {
             Task { await undoLastAction() }
@@ -922,6 +928,7 @@ struct StudySessionView: View {
             practiceCards = StudySessionPracticeQueue.applying(rating, to: practiceCards ?? [])
             clozePresentationID = UUID()
         } else if !result.practice {
+            pushUndo(.grade(eventID: result.event.attemptId, cardBefore: result.before, wasBatchRetry: false))
             reviewHistory.records.append(StudySessionReviewRecord(
                 id: result.event.attemptId, cardBefore: result.before, cardAfter: result.after,
                 rating: rating, durationMilliseconds: Int(cardTimer.duration(at: .now) * 1_000),
@@ -1061,8 +1068,6 @@ struct StudySessionView: View {
     private func undoLastAction() async {
         guard
             !practiceMode,
-            card?.requiresClozeAttempt != true,
-            !displayingCompletion,
             !isUndoing,
             selectedGrade == nil,
             submittingReviewCardIDs.isEmpty,
@@ -1088,6 +1093,15 @@ struct StudySessionView: View {
                 answerRestoredByUndoCardID = cardBefore.id
             }
             do {
+                if cardBefore.requiresClozeAttempt {
+                    let applied = try await store.undoClozeReview(eventID: eventID, cardBefore: cardBefore)
+                    clozeUndoQueued = !applied
+                    showingAnswer = false
+                    answerRestoredByUndoCardID = nil
+                    clozePresentationID = UUID()
+                    resetCardTimer()
+                    return
+                }
                 try await store.undoReview(eventID: eventID, cardBefore: cardBefore)
                 if wasBatchRetry { batchRetryIDs.insert(cardBefore.id) }
                 reviewHistory.records.removeAll { $0.id == eventID }
