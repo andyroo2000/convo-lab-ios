@@ -11,8 +11,10 @@ final class ClozeAttemptProjectionTests: XCTestCase {
         try first.activate(userID: 1)
         let lease = try fixture()
         try first.cache(lease)
-        let at = lease.issuedAt.addingTimeInterval(1)
+        let at = lease.issuedAt.addingTimeInterval(1.123456)
         let prompt = try first.begin(targetID: "target", cardID: "card", at: at)
+        XCTAssertEqual(prompt.event.shownAt, ISO8601Milliseconds.canonicalDate(at))
+        XCTAssertThrowsError(try first.begin(targetID: "target", cardID: "card", practice: true, at: at))
         XCTAssertEqual(prompt.event.id, prompt.event.id.lowercased())
         XCTAssertEqual(prompt.event.attemptId, prompt.event.attemptId.lowercased())
         XCTAssertThrowsError(try first.reveal(targetID: "target", at: at.addingTimeInterval(-1)))
@@ -99,20 +101,29 @@ final class ClozeAttemptProjectionTests: XCTestCase {
     }
 
     @MainActor
-    func testExpiredPromptCanBeAbandonedWithoutLosingUploads() async throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let box = ClozeOfflineOutbox(api: APIClient(baseURL: URL(string: "https://example.test")!), root: root)
-        try box.activate(userID: 1)
-        let lease = try fixture()
-        try box.cache(lease)
-        let at = lease.issuedAt.addingTimeInterval(1)
-        let prompt = try box.begin(targetID: "target", cardID: "card", at: at)
-        XCTAssertThrowsError(try box.reveal(targetID: "target", at: lease.expiresAt.addingTimeInterval(1)))
-        try box.abandon(targetID: "target")
-        XCTAssertNil(box.state.prompts["target"])
-        XCTAssertEqual(box.state.pending.first?.event, prompt.event)
-        XCTAssertEqual(box.state.progress["lease"]?.rotation.remainingContextIds, ["a", "b"])
+    func testExpiredPromptsCanBeAbandonedBeforeOrAfterRevealWithoutLosingUploads() async throws {
+        for revealed in [false, true] {
+            let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let box = ClozeOfflineOutbox(api: APIClient(baseURL: URL(string: "https://example.test")!), root: root)
+            try box.activate(userID: 1)
+            let lease = try fixture()
+            try box.cache(lease)
+            let at = lease.expiresAt.addingTimeInterval(-1)
+            let prompt = try box.begin(targetID: "target", cardID: "card", at: at)
+            if revealed {
+                _ = try box.reveal(targetID: "target", at: at)
+                XCTAssertThrowsError(try box.grade(targetID: "target", rating: .good, at: lease.expiresAt.addingTimeInterval(1)))
+            } else {
+                XCTAssertThrowsError(try box.reveal(targetID: "target", at: lease.expiresAt.addingTimeInterval(1)))
+            }
+            try box.abandon(targetID: "target")
+            XCTAssertEqual(box.state.pending.count, revealed ? 2 : 1)
+            XCTAssertNil(box.state.prompts["target"])
+            XCTAssertEqual(box.state.pending.first?.event, prompt.event)
+            XCTAssertEqual(box.state.progress["lease"]?.rotation.remainingContextIds, ["a", "b"])
+            XCTAssertEqual(box.state.progress[lease.id]?.cards["card"]?.state, prompt.card.state)
+        }
     }
 
     @MainActor

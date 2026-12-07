@@ -10,8 +10,9 @@ struct ClozeLocalGradeResult {
 
 extension ClozeOfflineOutbox {
     func begin(targetID: String, cardID: String, practice: Bool = false, at date: Date = .now) throws -> ClozeFrozenPrompt {
+        let date = ISO8601Milliseconds.canonicalDate(date)
         if let existing = state.prompts[targetID] {
-            guard existing.event.cardId == cardID else { throw ClozeProjectionError.unavailable }
+            guard existing.event.cardId == cardID, (existing.event.kind == .practice) == practice else { throw ClozeProjectionError.unavailable }
             return existing
         }
         guard let leaseID = state.leaseIDs[targetID] else { throw ClozeProjectionError.unavailable }
@@ -33,6 +34,7 @@ extension ClozeOfflineOutbox {
     }
 
     func reveal(targetID: String, at date: Date = .now) throws -> ClozeFrozenPrompt {
+        let date = ISO8601Milliseconds.canonicalDate(date)
         guard var prompt = state.prompts[targetID] else { throw ClozeProjectionError.unavailable }
         if prompt.event.revealedAt != nil { return prompt }
         guard date >= prompt.event.shownAt else { throw ClozeProjectionError.invalidEvent }
@@ -48,6 +50,7 @@ extension ClozeOfflineOutbox {
     }
 
     func grade(targetID: String, rating: ReviewRating, at date: Date = .now) throws -> ClozeLocalGradeResult {
+        let date = ISO8601Milliseconds.canonicalDate(date)
         guard let prompt = state.prompts[targetID], let revealed = prompt.event.revealedAt,
               date >= revealed, var progress = state.progress[prompt.leaseID] else { throw ClozeProjectionError.invalidEvent }
         let prepared = try lease(prompt.leaseID)
