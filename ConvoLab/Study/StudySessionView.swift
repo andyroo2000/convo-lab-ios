@@ -1095,6 +1095,7 @@ struct StudySessionView: View {
             do {
                 if cardBefore.requiresClozeAttempt {
                     let applied = try await store.undoClozeReview(eventID: eventID, cardBefore: cardBefore)
+                    undoActions.removeAll { $0.reveals(cardBefore.id) }
                     clozeUndoQueued = !applied
                     showingAnswer = false
                     answerRestoredByUndoCardID = nil
@@ -1145,4 +1146,9 @@ struct StudySessionView: View {
 private enum StudyUndoAction {
     case reveal(cardID: String)
     case grade(eventID: String, cardBefore: StudyCard, wasBatchRetry: Bool)
+
+    func reveals(_ id: String) -> Bool {
+        if case let .reveal(cardID) = self { return cardID == id }
+        return false
+    }
 }

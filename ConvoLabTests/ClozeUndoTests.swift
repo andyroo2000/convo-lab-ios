@@ -37,7 +37,7 @@ final class ClozeUndoTests: XCTestCase {
             let body = try XCTUnwrap(JSONSerialization.jsonObject(with: requestBody(request)) as? [String: Any])
             if request.url?.path == "/api/study/reviews/undo" {
                 XCTAssertNotNil(body["reviewLogId"])
-                return Self.response(request, code: 404, data: Data("{}".utf8))
+                return Self.response(request, code: 404, data: Data("{\"message\":\"Study review not found.\"}".utf8))
             }
             let id = try XCTUnwrap(body["attemptId"] as? String)
             let status = body["reviewedAt"] == nil ? "revealed" : "graded"
@@ -68,7 +68,7 @@ final class ClozeUndoTests: XCTestCase {
         MockURLProtocol.handler = { _ in throw URLError(.networkConnectionLost) }
         do { try await outbox.flush { _ in }; XCTFail("Expected a lost response") } catch {}
         XCTAssertEqual(outbox.state.undos.count, 1)
-        MockURLProtocol.handler = { request in Self.response(request, code: 404, data: Data("{}".utf8)) }
+        MockURLProtocol.handler = { request in Self.response(request, code: 404, data: Data("{\"message\":\"Study review not found.\"}".utf8)) }
         do { try await outbox.flush { _ in throw URLError(.notConnectedToInternet) }; XCTFail("Expected canonical pull failure") } catch {}
         XCTAssertEqual(outbox.state.undos.count, 1)
         try await outbox.flush { _ in }
@@ -127,6 +127,20 @@ final class ClozeUndoTests: XCTestCase {
         try outbox.queueUndo(attemptID: grade.event.attemptId, card: fixture.card)
         XCTAssertTrue(outbox.state.progress["lease"]?.requiresRefresh == true)
         XCTAssertEqual(outbox.state.undos.count, 1)
+    }
+
+    @MainActor
+    func testUnrelatedNotFoundDoesNotAcknowledgeUndo() async throws {
+        let fixture = try fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let outbox = fixture.store.clozeStudy.outbox
+        let grade = try grade(fixture)
+        try outbox.queueUndo(attemptID: grade.event.attemptId, card: fixture.card)
+        try outbox.update { $0.pending = [] }
+        MockURLProtocol.handler = { request in Self.response(request, code: 404, data: Data("{}".utf8)) }
+        try await outbox.flush { _ in XCTFail("An unrelated 404 cannot acknowledge undo") }
+        XCTAssertEqual(outbox.state.undos.count, 1)
+        XCTAssertNotNil(outbox.state.undos.first?.rejection)
     }
 
     @MainActor

@@ -25,7 +25,6 @@ extension StudyStore {
         guard isCurrentActivation(userID, generation: activation) else { throw CancellationError() }
         return true
     }
-
 }
 
 struct ClozeUndoError: LocalizedError {

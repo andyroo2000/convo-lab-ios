@@ -14,7 +14,7 @@ struct ClozePendingUndo: nonisolated Codable, Identifiable, Sendable {
             let response: ClozeUndoAcknowledgement = try await api.request("/api/study/reviews/undo", method: "POST",
                 body: UndoStudyReviewRequest(reviewLogId: attemptID, timeZone: timeZone), authorizationToken: token)
             guard response.reviewLogId == attemptID, response.card.reviewCardID == cardID else { throw APIClientError.invalidResponse }
-        } catch APIClientError.rejected(404, _) {
+        } catch APIClientError.rejected(404, let message) where message == "Study review not found." {
             // Undo hard-deletes the canonical event. A lost response or a practice-only
             // reconciliation therefore legitimately retries as not found.
         }
