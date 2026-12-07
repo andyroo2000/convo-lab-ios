@@ -155,6 +155,28 @@ final class ClozeContextEditorSessionTests: XCTestCase {
     }
 
     @MainActor
+    func testEditingAndAdoptingPreserveContextOrderAcrossRelaunch() async throws {
+        let fixture = try ClozeReviewFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        fixture.store.api.setAccessToken("owner")
+        let editor = try ClozeContextEditorSession(store: fixture.store, targetID: "target", root: fixture.root.appending(path: "drafts"))
+        await editor.add()
+        let first = try XCTUnwrap(editor.selected?.context)
+        await editor.add()
+        let second = try XCTUnwrap(editor.selected?.context)
+        editor.workspace = .init(target: .init(id: "target", label: "word", sense: "sense"), contexts: [first, second])
+        await editor.select(first)
+        editor.edit(.init(sentence: "Updated first example"))
+        XCTAssertEqual(editor.drafts.map(\.context.id), [first.id, second.id])
+        XCTAssertEqual(try editor.storage.load().map(\.context.id), [first.id, second.id])
+        var updated = first
+        updated.editorVersion = 1
+        try editor.adopt(updated)
+        XCTAssertEqual(editor.workspace?.contexts.map(\.id), [first.id, second.id])
+        XCTAssertEqual(try editor.storage.load().map(\.context.id), [first.id, second.id])
+    }
+
+    @MainActor
     func testDefinitiveRejectionsKeepTextEditableAndSuccessfulRemovalClosesTheDraft() async throws {
         let fixture = try ClozeReviewFixture(client: client())
         defer { try? FileManager.default.removeItem(at: fixture.root) }

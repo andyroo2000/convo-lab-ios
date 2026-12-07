@@ -56,9 +56,15 @@ extension ClozeContextEditorSession {
         } else {
             try persist(.init(context: context, content: context.draft ?? context.published ?? .init(), generation: generation))
         }
-        if let workspace {
-            self.workspace = .init(target: workspace.target, contexts: workspace.contexts.filter { $0.id != context.id } + [context])
-        }
+        replaceWorkspaceContext(context)
+    }
+
+    private func replaceWorkspaceContext(_ context: ClozeEditableContext) {
+        guard let workspace else { return }
+        var contexts = workspace.contexts
+        if let index = contexts.firstIndex(where: { $0.id == context.id }) { contexts[index] = context }
+        else { contexts.append(context) }
+        self.workspace = .init(target: workspace.target, contexts: contexts)
     }
 
     /// Explicit user recovery: only this action replaces unsaved text with the server version.

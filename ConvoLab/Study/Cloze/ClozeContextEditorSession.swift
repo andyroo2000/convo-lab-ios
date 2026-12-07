@@ -99,8 +99,8 @@ final class ClozeContextEditorSession {
     func persist(_ draft: ClozeContextLocalDraft) throws {
         try ensureActive()
         try storage.save(draft)
-        drafts.removeAll { $0.context.id == draft.context.id }
-        drafts.append(draft)
+        if let index = drafts.firstIndex(where: { $0.context.id == draft.context.id }) { drafts[index] = draft }
+        else { drafts.append(draft) }
     }
 
     func prepareExposure() async throws {

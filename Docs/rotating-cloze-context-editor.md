@@ -6,4 +6,4 @@ Local drafts are saved atomically as text changes. An unresolved mutation or gen
 
 Opening a context or source results persists an ungraded preview exposure before displaying it. Playing audio persists an actual-time audio exposure before starting the player; media downloads do not count. These passive events use the existing offline lease/outbox and do not select a review context, advance rotation, grade, or introduce a word. Published changes invalidate local readiness until canonical refresh. Missing audio does not prevent text editing or previews.
 
-Validation: 20 focused authoring, editor, and outbox tests passed (14 authoring/editor tests after review fixes plus six unchanged outbox tests). The full app compiled for the simulator. CodeScene reviewed all 11 changed source/test files with no findings. Full simulator CI runs on the PR.
+Validation: 21 focused authoring, editor, and outbox tests passed (15 authoring/editor tests after review fixes plus six unchanged outbox tests). The full app compiled for the simulator. CodeScene reviewed all 11 changed source/test files with no findings. Full simulator CI runs on the PR.

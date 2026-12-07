@@ -30,8 +30,8 @@ struct ClozeContextDraftStorage {
     func save(_ draft: ClozeContextLocalDraft) throws {
         guard draft.context.targetId == targetID else { throw APIClientError.invalidResponse }
         var drafts = try load()
-        drafts.removeAll { $0.context.id == draft.context.id }
-        drafts.append(draft)
+        if let index = drafts.firstIndex(where: { $0.context.id == draft.context.id }) { drafts[index] = draft }
+        else { drafts.append(draft) }
         try write(drafts)
     }
 
