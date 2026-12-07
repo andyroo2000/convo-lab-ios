@@ -11,9 +11,25 @@ extension ClozeContextEditorSession {
                 try persist(saved)
             }
             guard let current = selected, let input = current.generation else { return }
-            let result = try await repository.generate(targetID: targetID, contextID: current.context.id, input: input)
+            try await requestGeneration(current, input: input)
+        }
+    }
+
+
+    private func requestGeneration(_ draft: ClozeContextLocalDraft, input: ClozeGenerationInput) async throws {
+        do {
+            let result = try await repository.generate(targetID: targetID, contextID: draft.context.id, input: input)
             try ensureActive()
             generationStatus = result.status
+        } catch {
+            try ensureActive()
+            if case let APIClientError.rejected(status, _) = error, [400, 403, 404, 409, 410, 422].contains(status) {
+                var editable = draft
+                editable.generation = nil
+                try persist(editable)
+                generationStatus = nil
+            }
+            throw error
         }
     }
 

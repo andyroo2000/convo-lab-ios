@@ -4,6 +4,7 @@ extension ClozeContextEditorSession {
     func change(_ action: ClozeContextChange.Action) async {
         await perform {
             guard let draft = selected, draft.generation == nil else { return }
+            guard draft.pendingChange == nil || draft.pendingChange?.action == action else { return }
             let input = draft.pendingChange ?? ClozeContextChange(action: action, expectedVersion: draft.context.editorVersion,
                 content: action == .save ? draft.content : nil)
             try await send(input)

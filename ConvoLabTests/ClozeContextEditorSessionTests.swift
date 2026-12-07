@@ -85,6 +85,28 @@ final class ClozeContextEditorSessionTests: XCTestCase {
     }
 
     @MainActor
+    func testRejectedGenerationUnlocksDraftWithoutDiscardingText() async throws {
+        let fixture = try ClozeReviewFixture(client: client())
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        fixture.store.api.setAccessToken("owner")
+        let editor = try ClozeContextEditorSession(store: fixture.store, targetID: "target", root: fixture.root.appending(path: "drafts"))
+        await editor.add()
+        var draft = try XCTUnwrap(editor.selected)
+        draft.content.sentence = "雨で試合を延期しました。"
+        draft.generation = .init(id: "rejected-job", expectedVersion: 0, kind: .reading)
+        try editor.persist(draft)
+        MockURLProtocol.handler = { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 409, httpVersion: nil, headerFields: nil)!, Data("{}".utf8))
+        }
+        await editor.generate(.reading)
+        XCTAssertNotNil(editor.error)
+        XCTAssertFalse(editor.locked)
+        XCTAssertNil(editor.selected?.generation)
+        XCTAssertEqual(editor.selected?.content, draft.content)
+        XCTAssertNil(try editor.storage.load().first?.generation)
+    }
+
+    @MainActor
     func testPollingKeepsQueuedIdentityAndRejectsUnknownStatusesWithoutReplacingDraft() async throws {
         let fixture = try ClozeReviewFixture(client: client())
         defer { try? FileManager.default.removeItem(at: fixture.root) }

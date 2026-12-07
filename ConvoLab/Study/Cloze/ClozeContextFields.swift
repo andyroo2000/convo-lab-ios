@@ -12,7 +12,7 @@ struct ClozeContextFields: View {
             TextField("Word or phrase to hide", text: $answer)
             Stepper("Occurrence \(occurrence)", value: $occurrence, in: 1...30)
             Button("Select this occurrence") {
-                var next = content
+                var next = session.selected?.content ?? content
                 if next.selectOccurrence(answer, at: occurrence - 1) { session.edit(next) }
                 else { session.error = "That occurrence is not in the sentence." }
             }
@@ -39,7 +39,7 @@ struct ClozeContextFields: View {
 
     private func text(_ key: WritableKeyPath<ClozeContextContent, String>) -> Binding<String> {
         Binding(get: { content[keyPath: key] }, set: { value in
-            var next = content
+            var next = session.selected?.content ?? content
             next[keyPath: key] = value
             if key == \.sentence { next.blankStart = nil; next.blankLength = nil; next.audioAssetID = nil }
             session.edit(next)
@@ -48,7 +48,7 @@ struct ClozeContextFields: View {
 
     private func optional(_ key: WritableKeyPath<ClozeContextContent, String?>) -> Binding<String> {
         Binding(get: { content[keyPath: key] ?? "" }, set: { value in
-            var next = content
+            var next = session.selected?.content ?? content
             next[keyPath: key] = value.isEmpty ? nil : value
             if key == \.voiceID || key == \.pronunciation { next.audioAssetID = nil }
             session.edit(next)
@@ -57,7 +57,7 @@ struct ClozeContextFields: View {
 
     private var alternatives: Binding<String> {
         Binding(get: { (content.acceptedAnswers ?? []).joined(separator: "\n") }, set: { value in
-            var next = content
+            var next = session.selected?.content ?? content
             // Preserve the trailing empty line while typing the next alternative.
             next.acceptedAnswers = value.components(separatedBy: .newlines)
             session.edit(next)
