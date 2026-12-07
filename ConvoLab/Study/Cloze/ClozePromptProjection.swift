@@ -22,7 +22,8 @@ enum ClozePromptProjection {
         let repeatID = progress.repeatingContext(card: card, at: date, timeZone: snapshot.target.timeZone)
         guard let context = ClozeRotation.next(snapshot: &snapshot, repeating: repeatID) else { throw ClozeProjectionError.unavailable }
         return Selection(card: frozenCard(card, context: context), context: context,
-            rotationAfterGrade: snapshot.rotation, repeating: repeatID != nil)
+            rotationAfterGrade: snapshot.rotation,
+            repeating: progress.sameDayRelearning(card: card, at: date, timeZone: snapshot.target.timeZone))
     }
 
     private static func requireAvailable(lease: ClozePreparedLease, progress: ClozeLocalProgress,

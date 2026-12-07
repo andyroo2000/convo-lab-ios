@@ -31,10 +31,15 @@ struct ClozeLocalProgress: nonisolated Codable, Sendable {
         }
     }
 
-    func repeatingContext(card: StudyCard, at date: Date, timeZone: String) -> String? {
+    func sameDayRelearning(card: StudyCard, at date: Date, timeZone: String) -> Bool {
         guard ["learning", "relearning"].contains(card.state.queueState),
-              let last = lastReviews[card.reviewCardID], last.at < date,
-              ClozeStudyClock.day(last.at, timeZone: timeZone) == ClozeStudyClock.day(date, timeZone: timeZone) else { return nil }
+              let last = lastReviews[card.reviewCardID] else { return false }
+        return ClozeStudyClock.day(last.at, timeZone: timeZone) == ClozeStudyClock.day(date, timeZone: timeZone)
+    }
+
+    func repeatingContext(card: StudyCard, at date: Date, timeZone: String) -> String? {
+        guard sameDayRelearning(card: card, at: date, timeZone: timeZone),
+              let last = lastReviews[card.reviewCardID], last.at < date else { return nil }
         return last.contextID
     }
 

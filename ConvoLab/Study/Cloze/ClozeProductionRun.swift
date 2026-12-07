@@ -27,7 +27,7 @@ struct ClozeProductionRun: nonisolated Codable, Equatable, Sendable {
             return
         }
         guard ["hard", "good", "easy"].contains(rating), !sameDayRelearning, let contextID = event.contextId else { return }
-        let day = ClozeStudyClock.day(event.shownAt, timeZone: event.timeZone)
+        let day = ClozeStudyClock.day(reviewedAt, timeZone: event.timeZone)
         guard day != lastStudyDay else { return }
         dayCount += 1
         if !contextIds.contains(contextID) { contextIds.append(contextID) }

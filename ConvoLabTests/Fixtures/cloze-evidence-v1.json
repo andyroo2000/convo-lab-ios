@@ -1,0 +1,326 @@
+{
+  "schemaVersion": 1,
+  "sameDayCases": [
+    {
+      "name": "learning after success",
+      "queueState": "learning",
+      "lastReviewedAt": "2026-12-07T12:00:00.000Z",
+      "shownAt": "2026-12-07T12:10:00.000Z",
+      "timeZone": "UTC",
+      "expected": true
+    },
+    {
+      "name": "relearning after lapse",
+      "queueState": "relearning",
+      "lastReviewedAt": "2026-12-07T12:00:00.000Z",
+      "shownAt": "2026-12-07T12:10:00.000Z",
+      "timeZone": "UTC",
+      "expected": true
+    },
+    {
+      "name": "mature review",
+      "queueState": "review",
+      "lastReviewedAt": "2026-12-07T12:00:00.000Z",
+      "shownAt": "2026-12-07T12:10:00.000Z",
+      "timeZone": "UTC",
+      "expected": false
+    },
+    {
+      "name": "next local day",
+      "queueState": "learning",
+      "lastReviewedAt": "2026-12-07T04:59:00.000Z",
+      "shownAt": "2026-12-07T05:01:00.000Z",
+      "timeZone": "America/New_York",
+      "expected": false
+    },
+    {
+      "name": "same local day across UTC midnight",
+      "queueState": "learning",
+      "lastReviewedAt": "2026-12-07T23:59:00.000Z",
+      "shownAt": "2026-12-08T00:01:00.000Z",
+      "timeZone": "America/New_York",
+      "expected": true
+    },
+    {
+      "name": "no prior review",
+      "queueState": "learning",
+      "lastReviewedAt": null,
+      "shownAt": "2026-12-07T12:00:00.000Z",
+      "timeZone": "UTC",
+      "expected": false
+    }
+  ],
+  "runCases": [
+    {
+      "name": "two independent contexts",
+      "events": [
+        {
+          "contextId": "a",
+          "rating": "good",
+          "sameDayRelearning": false,
+          "kind": "review",
+          "shownAt": "2026-12-01T12:00:00.000Z",
+          "reviewedAt": "2026-12-01T12:00:00.000Z",
+          "timeZone": "UTC"
+        },
+        {
+          "contextId": "b",
+          "rating": "good",
+          "sameDayRelearning": false,
+          "kind": "review",
+          "shownAt": "2026-12-02T12:00:00.000Z",
+          "reviewedAt": "2026-12-02T12:00:00.000Z",
+          "timeZone": "UTC"
+        }
+      ],
+      "expected": {
+        "dayCount": 2,
+        "contextIds": [
+          "a",
+          "b"
+        ],
+        "firstReviewedAt": "2026-12-01T12:00:00.000Z",
+        "lastReviewedAt": "2026-12-02T12:00:00.000Z",
+        "lastStudyDay": "2026-12-02",
+        "diverse": true,
+        "ready": false
+      }
+    },
+    {
+      "name": "one success per day",
+      "events": [
+        {
+          "contextId": "a",
+          "rating": "good",
+          "sameDayRelearning": false,
+          "kind": "review",
+          "shownAt": "2026-12-01T12:00:00.000Z",
+          "reviewedAt": "2026-12-01T12:00:00.000Z",
+          "timeZone": "UTC"
+        },
+        {
+          "contextId": "b",
+          "rating": "good",
+          "sameDayRelearning": false,
+          "kind": "review",
+          "shownAt": "2026-12-01T12:00:00.000Z",
+          "reviewedAt": "2026-12-01T12:00:00.000Z",
+          "timeZone": "UTC"
+        }
+      ],
+      "expected": {
+        "dayCount": 1,
+        "contextIds": [
+          "a"
+        ],
+        "firstReviewedAt": "2026-12-01T12:00:00.000Z",
+        "lastReviewedAt": "2026-12-01T12:00:00.000Z",
+        "lastStudyDay": "2026-12-01",
+        "diverse": false,
+        "ready": false
+      }
+    },
+    {
+      "name": "short retry excluded",
+      "events": [
+        {
+          "contextId": "a",
+          "rating": "good",
+          "sameDayRelearning": false,
+          "kind": "review",
+          "shownAt": "2026-12-01T12:00:00.000Z",
+          "reviewedAt": "2026-12-01T12:00:00.000Z",
+          "timeZone": "UTC"
+        },
+        {
+          "contextId": "b",
+          "rating": "good",
+          "sameDayRelearning": true,
+          "kind": "review",
+          "shownAt": "2026-12-02T12:00:00.000Z",
+          "reviewedAt": "2026-12-02T12:00:00.000Z",
+          "timeZone": "UTC"
+        }
+      ],
+      "expected": {
+        "dayCount": 1,
+        "contextIds": [
+          "a"
+        ],
+        "firstReviewedAt": "2026-12-01T12:00:00.000Z",
+        "lastReviewedAt": "2026-12-01T12:00:00.000Z",
+        "lastStudyDay": "2026-12-01",
+        "diverse": false,
+        "ready": false
+      }
+    },
+    {
+      "name": "lapse clears run",
+      "events": [
+        {
+          "contextId": "a",
+          "rating": "good",
+          "sameDayRelearning": false,
+          "kind": "review",
+          "shownAt": "2026-12-01T12:00:00.000Z",
+          "reviewedAt": "2026-12-01T12:00:00.000Z",
+          "timeZone": "UTC"
+        },
+        {
+          "contextId": "b",
+          "rating": "again",
+          "sameDayRelearning": true,
+          "kind": "review",
+          "shownAt": "2026-12-02T12:00:00.000Z",
+          "reviewedAt": "2026-12-02T12:00:00.000Z",
+          "timeZone": "UTC"
+        }
+      ],
+      "expected": {
+        "dayCount": 0,
+        "contextIds": [],
+        "firstReviewedAt": null,
+        "lastReviewedAt": null,
+        "lastStudyDay": null,
+        "diverse": false,
+        "ready": false
+      }
+    },
+    {
+      "name": "grading day controls evidence",
+      "events": [
+        {
+          "contextId": "a",
+          "rating": "good",
+          "sameDayRelearning": false,
+          "kind": "review",
+          "shownAt": "2026-12-01T12:00:00.000Z",
+          "reviewedAt": "2026-12-01T12:00:00.000Z",
+          "timeZone": "UTC"
+        },
+        {
+          "contextId": "b",
+          "rating": "good",
+          "sameDayRelearning": false,
+          "kind": "review",
+          "shownAt": "2026-12-01T23:59:00.000Z",
+          "reviewedAt": "2026-12-02T12:00:00.000Z",
+          "timeZone": "UTC"
+        }
+      ],
+      "expected": {
+        "dayCount": 2,
+        "contextIds": [
+          "a",
+          "b"
+        ],
+        "firstReviewedAt": "2026-12-01T12:00:00.000Z",
+        "lastReviewedAt": "2026-12-02T12:00:00.000Z",
+        "lastStudyDay": "2026-12-02",
+        "diverse": true,
+        "ready": false
+      }
+    },
+    {
+      "name": "single context cannot be diverse",
+      "events": [
+        {
+          "contextId": "a",
+          "rating": "good",
+          "sameDayRelearning": false,
+          "kind": "review",
+          "shownAt": "2026-12-01T12:00:00.000Z",
+          "reviewedAt": "2026-12-01T12:00:00.000Z",
+          "timeZone": "UTC"
+        },
+        {
+          "contextId": "a",
+          "rating": "good",
+          "sameDayRelearning": false,
+          "kind": "review",
+          "shownAt": "2026-12-02T12:00:00.000Z",
+          "reviewedAt": "2026-12-02T12:00:00.000Z",
+          "timeZone": "UTC"
+        }
+      ],
+      "expected": {
+        "dayCount": 2,
+        "contextIds": [
+          "a"
+        ],
+        "firstReviewedAt": "2026-12-01T12:00:00.000Z",
+        "lastReviewedAt": "2026-12-02T12:00:00.000Z",
+        "lastStudyDay": "2026-12-02",
+        "diverse": false,
+        "ready": false
+      }
+    },
+    {
+      "name": "practice ignored",
+      "events": [
+        {
+          "contextId": "a",
+          "rating": "good",
+          "sameDayRelearning": false,
+          "kind": "practice",
+          "shownAt": "2026-12-01T12:00:00.000Z",
+          "reviewedAt": "2026-12-01T12:00:00.000Z",
+          "timeZone": "UTC"
+        }
+      ],
+      "expected": {
+        "dayCount": 0,
+        "contextIds": [],
+        "firstReviewedAt": null,
+        "lastReviewedAt": null,
+        "lastStudyDay": null,
+        "diverse": false,
+        "ready": false
+      }
+    },
+    {
+      "name": "ready across seven days",
+      "events": [
+        {
+          "contextId": "a",
+          "rating": "good",
+          "sameDayRelearning": false,
+          "kind": "review",
+          "shownAt": "2026-12-01T12:00:00.000Z",
+          "reviewedAt": "2026-12-01T12:00:00.000Z",
+          "timeZone": "UTC"
+        },
+        {
+          "contextId": "b",
+          "rating": "good",
+          "sameDayRelearning": false,
+          "kind": "review",
+          "shownAt": "2026-12-02T12:00:00.000Z",
+          "reviewedAt": "2026-12-02T12:00:00.000Z",
+          "timeZone": "UTC"
+        },
+        {
+          "contextId": "a",
+          "rating": "good",
+          "sameDayRelearning": false,
+          "kind": "review",
+          "shownAt": "2026-12-08T12:00:00.000Z",
+          "reviewedAt": "2026-12-08T12:00:00.000Z",
+          "timeZone": "UTC"
+        }
+      ],
+      "expected": {
+        "dayCount": 3,
+        "contextIds": [
+          "a",
+          "b"
+        ],
+        "firstReviewedAt": "2026-12-01T12:00:00.000Z",
+        "lastReviewedAt": "2026-12-08T12:00:00.000Z",
+        "lastStudyDay": "2026-12-08",
+        "diverse": true,
+        "ready": true
+      }
+    }
+  ]
+}
