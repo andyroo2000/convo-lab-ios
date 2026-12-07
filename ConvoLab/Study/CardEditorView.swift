@@ -253,6 +253,9 @@ struct CardEditorView: View {
                                 NavigationLink("Manage contexts") {
                                     ClozeContextEditorView(store: store, player: player, targetID: targetID)
                                 }
+                                NavigationLink("Learning settings") {
+                                    ClozePolicyView(store: store, targetID: targetID)
+                                }
                             }
                         } else {
                             StudyLearningPathEditorSection(store: store, card: card)
