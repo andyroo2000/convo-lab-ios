@@ -631,12 +631,8 @@ final class StudyStore {
             .reduce(into: Set<String>()) { $0.formUnion(StudyCardIdentity.identifiers(for: $1)) }
         let total = (try? context.fetchCount(descriptor)) ?? 0
         guard !unavailable.isEmpty else { return total }
-        let identifiers = Array(unavailable)
-        let unavailableDescriptor = FetchDescriptor<LocalCardRecord>(predicate: #Predicate {
-            $0.userID == userID && $0.mediaPreparedAt != nil
-                && (identifiers.contains($0.normalizedID) || identifiers.contains($0.syncID))
-        })
-        return max(0, total - ((try? context.fetchCount(unavailableDescriptor)) ?? 0))
+        let excluded = (try? StudyClozePreparedRecords.fetch(context: context, userID: userID, identifiers: unavailable)) ?? []
+        return max(0, total - excluded.count { $0.mediaPreparedAt != nil })
     }
 
     func refreshKnownKanji() async throws {

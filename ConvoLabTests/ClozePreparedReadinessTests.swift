@@ -3,6 +3,37 @@ import XCTest
 
 final class ClozePreparedReadinessTests: XCTestCase {
     @MainActor
+    func testMalformedBundleCannotCountAsPrepared() async throws {
+        let fixture = try ClozeReviewFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        var malformed = fixture.lease
+        malformed.snapshot.cards = []
+        // A different immutable identity represents a malformed server response.
+        let lease = ClozePreparedLease(id: "malformed", issuedAt: malformed.issuedAt,
+            expiresAt: malformed.expiresAt, snapshot: malformed.snapshot)
+        try fixture.store.clozeStudy.outbox.cache(lease)
+        XCTAssertThrowsError(try fixture.store.clozeBundleMedia(lease))
+        try await fixture.store.prepareClozeReserve([fixture.card], userID: 1,
+            generation: fixture.store.accountActivationGeneration, preparesMedia: false)
+        XCTAssertNotNil(fixture.store.clozeOfflinePreparationErrors["target"])
+        fixture.store.markPrepared(cards: [fixture.card])
+        XCTAssertEqual(fixture.store.preparedCardCount, 0)
+        let snapshot = ClozeOfflineQueueSnapshot(cards: [fixture.card], outbox: fixture.store.clozeStudy.outbox, at: .now)
+        XCTAssertFalse(snapshot.isPrepared(fixture.card))
+    }
+
+    @MainActor
+    func testPreparedRecordLookupChunksLargeIdentifierSets() async throws {
+        let fixture = try ClozeReviewFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let identifiers = Set((0..<1200).map { "missing-\($0)" }).union([fixture.card.id, fixture.card.reviewCardID])
+        let records = try StudyClozePreparedRecords.fetch(context: fixture.container.mainContext, userID: 1, identifiers: identifiers)
+        XCTAssertEqual(records.count, 1)
+        XCTAssertEqual(records.first?.normalizedID, fixture.card.id)
+        XCTAssertTrue(try StudyClozePreparedRecords.fetch(context: fixture.container.mainContext, userID: 2, identifiers: identifiers).isEmpty)
+    }
+
+    @MainActor
     func testCachedBundlesDoNotSurviveAnAccountChange() async throws {
         let fixture = try ClozeReviewFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }

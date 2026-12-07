@@ -27,11 +27,11 @@ extension StudyStore {
     private func prepareClozeFamily(_ target: String, cards: [StudyCard], userID: Int, generation: Int, preparesMedia: Bool) async throws {
         let lease = try await clozeStudy.prepare(targetID: target)
         guard isCurrentActivation(userID, generation: generation) else { throw CancellationError() }
+        let urls = try clozeBundleMedia(lease)
         for card in cards where card.state.queueState == "new" {
             try await clozeStudy.reserveIntroduction(lease: lease, cardID: card.reviewCardID)
         }
         if preparesMedia {
-            let urls = clozeBundleMedia(lease)
             await mediaCache.prepare(urls: urls, category: "offline-study")
             guard isCurrentActivation(userID, generation: generation) else { throw CancellationError() }
             guard clozeMediaIsCached(urls) else {
@@ -41,9 +41,11 @@ extension StudyStore {
         guard isCurrentActivation(userID, generation: generation) else { throw CancellationError() }
     }
 
-    func clozeBundleMedia(_ lease: ClozePreparedLease) -> [URL] {
+    func clozeBundleMedia(_ lease: ClozePreparedLease) throws -> [URL] {
         let cards = lease.snapshot.cards.map(\.card)
-        guard let production = cards.first(where: { $0.reviewCardID == lease.snapshot.productionCardId }) else { return [] }
+        guard let production = cards.first(where: { $0.reviewCardID == lease.snapshot.productionCardId }) else {
+            throw APIClientError.invalidResponse
+        }
         let presentations = lease.snapshot.contexts.map { ClozePromptProjection.frozenCard(production, context: $0) }
         return Array(Set((cards.filter { $0.reviewCardID != lease.snapshot.productionCardId } + presentations).flatMap(\.mediaURLs)))
     }
@@ -56,16 +58,15 @@ extension StudyStore {
         let ready = rotating.filter { readyLeases.contains(snapshot.family(for: $0)?.lease.id ?? "") }
             .reduce(into: Set<String>()) { $0.formUnion(StudyCardIdentity.identifiers(for: $1)) }
         let identifiers = rotating.reduce(into: Set<String>()) { $0.formUnion(StudyCardIdentity.identifiers(for: $1)) }
-        let records = try context.fetch(FetchDescriptor<LocalCardRecord>(predicate: #Predicate { $0.userID == userID }))
-        for record in records where !identifiers.isDisjoint(with: [record.normalizedID, record.syncID]) {
+        for record in try StudyClozePreparedRecords.fetch(context: context, userID: userID, identifiers: identifiers) {
             record.mediaPreparedAt = ready.isDisjoint(with: [record.normalizedID, record.syncID]) ? nil : (record.mediaPreparedAt ?? .now)
         }
         try context.save()
     }
 
     private func clozeMediaIsCached(_ family: ClozeOfflineQueueSnapshot.Family) -> Bool {
-        guard family.progress.requiresRefresh != true else { return false }
-        return clozeMediaIsCached(clozeBundleMedia(family.lease))
+        guard family.progress.requiresRefresh != true, let urls = try? clozeBundleMedia(family.lease) else { return false }
+        return clozeMediaIsCached(urls)
     }
 
     private func clozeMediaIsCached(_ urls: [URL]) -> Bool {

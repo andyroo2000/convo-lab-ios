@@ -43,10 +43,6 @@ extension StudyStore {
         cardCatalogSnapshotCache?.saveOfflineReserveMetadata(reserve.metadata, userID: userID)
         loadLibraryCards(userID: userID)
         scheduleNextOfflineActivation()
-        try await prepareClozeReserve(cards + reserve.cards, userID: userID, generation: activationGeneration, preparesMedia: preparesMedia)
-        guard isCurrentActivation(userID, generation: activationGeneration) else { return }
-        loadLibraryCards(userID: userID)
-        scheduleNextOfflineActivation()
         if preparesMedia {
             await mediaCache.prepare(
                 urls: reserve.cards.flatMap(\.mediaURLs),
@@ -58,6 +54,11 @@ extension StudyStore {
             cards: cards + reserve.cards + persistedActiveCards,
             clearingOtherRecords: clearingOtherRecords
         )
+        try await prepareClozeReserve(cards + reserve.cards, userID: userID, generation: activationGeneration, preparesMedia: preparesMedia)
+        guard isCurrentActivation(userID, generation: activationGeneration) else { return }
+        loadLibraryCards(userID: userID)
+        scheduleNextOfflineActivation()
+        markPrepared(cards: cards + reserve.cards + persistedActiveCards)
         if let failure = clozeOfflinePreparationErrors.values.sorted().first {
             throw ClozeReservePreparationError(message: failure)
         }

@@ -16,7 +16,7 @@ struct ClozeOfflineQueueSnapshot {
         prompts = outbox.state.prompts
         for target in Set(cards.compactMap(\.clozeTargetId)) {
             guard let id = outbox.state.leaseIDs[target], let lease = try? outbox.lease(id),
-                  at <= lease.expiresAt,
+                  at <= lease.expiresAt, lease.snapshot.cards.contains(where: { $0.id == lease.snapshot.productionCardId }),
                   let progress = try? outbox.state.progress[id] ?? ClozeLocalProgress(lease: lease) else { continue }
             families[target] = Family(lease: lease, progress: progress)
         }
