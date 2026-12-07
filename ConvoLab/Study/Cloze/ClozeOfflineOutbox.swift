@@ -1,0 +1,111 @@
+import Foundation
+
+@Observable
+final class ClozeOfflineOutbox {
+    private let api: APIClient
+    private let storageRoot: URL
+    private var storage: ClozeLocalStorage?
+    private var generation = 0
+    private var flushTask: Task<Void, Error>?
+    private(set) var state = ClozeLocalSnapshot()
+    private(set) var activeUserID: Int?
+
+    init(api: APIClient, root: URL = URL.applicationSupportDirectory.appending(path: "RotatingCloze")) {
+        self.api = api
+        storageRoot = root
+    }
+
+    func activate(userID: Int) throws {
+        guard activeUserID != userID else { return }
+        deactivate()
+        let candidate = ClozeLocalStorage(userID: userID, root: storageRoot)
+        let restored = try candidate.load()
+        storage = candidate
+        state = restored
+        activeUserID = userID
+    }
+
+    func deactivate() {
+        generation += 1
+        flushTask?.cancel()
+        flushTask = nil
+        storage = nil
+        state = ClozeLocalSnapshot()
+        activeUserID = nil
+    }
+
+    /// Commit durable state before publishing a new prompt, reveal, or grade to the view.
+    func update(_ edit: (inout ClozeLocalSnapshot) throws -> Void) throws {
+        guard let storage, activeUserID != nil else { throw CancellationError() }
+        var next = state
+        try edit(&next)
+        try storage.save(next)
+        state = next
+    }
+
+    func flush(reconcile: @escaping @MainActor (ClozeOfflineOutcome) async throws -> Void) async throws {
+        if let flushTask { return try await flushTask.value }
+        guard let userID = activeUserID else { throw CancellationError() }
+        let operationGeneration = generation
+        let token = api.accessToken
+        let task = Task { @MainActor [weak self] in
+            guard let self else { throw CancellationError() }
+            try await drain(userID: userID, generation: operationGeneration, token: token, reconcile: reconcile)
+        }
+        flushTask = task
+        defer { if generation == operationGeneration { flushTask = nil } }
+        try await task.value
+    }
+
+    private func drain(userID: Int, generation operationGeneration: Int, token: String?,
+                       reconcile: @escaping @MainActor (ClozeOfflineOutcome) async throws -> Void) async throws {
+        while let pending = state.pending.first(where: { !isRejected($0.event.attemptId) }) {
+            try ensureActive(userID, generation: operationGeneration)
+            guard let outcome = try await submit(pending, userID: userID, generation: operationGeneration, token: token) else { continue }
+            // Keep the receipt pending until canonical tombstones and card changes are consumed.
+            try await reconcile(outcome)
+            try ensureActive(userID, generation: operationGeneration)
+            try update {
+                $0.outcomes[outcome.attemptId] = outcome
+                $0.pending.removeAll { $0.id == pending.id }
+            }
+        }
+    }
+
+    private func submit(_ pending: ClozePendingUpload, userID: Int, generation operationGeneration: Int,
+                        token: String?) async throws -> ClozeOfflineOutcome? {
+        do {
+            let result: ClozeOutcomeResponse = try await api.request(
+                "/api/study/cloze-pilot/\(pending.targetID)/offline/\(pending.leaseID)/events",
+                method: "POST", body: pending.event, authorizationToken: token)
+            try ensureActive(userID, generation: operationGeneration)
+            return result.outcome
+        } catch {
+            try ensureActive(userID, generation: operationGeneration)
+            guard Self.isPermanentRejection(error) else { throw error }
+            try reject(attemptID: pending.event.attemptId, message: error.localizedDescription)
+            return nil
+        }
+    }
+
+    private func isRejected(_ attemptID: String) -> Bool {
+        state.pending.contains { $0.event.attemptId == attemptID && $0.rejection != nil }
+    }
+
+    private func reject(attemptID: String, message: String) throws {
+        try update { next in
+            for index in next.pending.indices where next.pending[index].event.attemptId == attemptID {
+                next.pending[index].rejection = message
+            }
+        }
+    }
+
+    private func ensureActive(_ userID: Int, generation expected: Int) throws {
+        guard activeUserID == userID, generation == expected, !Task.isCancelled else { throw CancellationError() }
+    }
+
+    private static func isPermanentRejection(_ error: any Error) -> Bool {
+        guard case let APIClientError.rejected(status, _) = error else { return false }
+        return [400, 404, 409, 422].contains(status)
+    }
+}
