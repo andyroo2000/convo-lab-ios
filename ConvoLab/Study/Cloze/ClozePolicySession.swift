@@ -13,7 +13,8 @@ final class ClozePolicySession {
     var cards: [StudyCard] = []
     var busy = false
     var error: String?
-    var saved = false
+    var savedPolicy: ClozeLearningPolicy?
+    var saved: Bool { savedPolicy == policy }
 
     init(store: StudyStore, targetID: String) throws {
         try store.requirePersistentWrites()
@@ -50,7 +51,7 @@ final class ClozePolicySession {
             target = loaded
             policy = settings
             cards = []
-            saved = false
+            savedPolicy = nil
         }
     }
 
@@ -77,10 +78,12 @@ final class ClozePolicySession {
     func save() async {
         await perform {
             guard let target else { return }
+            guard let leaseID = store.clozeStudy.outbox.state.leaseIDs[targetID],
+                  store.clozeStudy.outbox.state.progress[leaseID] != nil else { throw ClozeProjectionError.unavailable }
             let input = ClozePolicyChange(expectedVersion: target.policyVersion, settings: policy)
             // A lost response can still mean the server changed this word's scheduling policy.
             try store.clozeStudy.outbox.update { snapshot in
-                if let id = snapshot.leaseIDs[targetID] { snapshot.progress[id]?.requiresRefresh = true }
+                snapshot.progress[leaseID]?.requiresRefresh = true
             }
             let result: ClozePolicyResponse = try await store.api.request("/api/study/cloze-pilot/\(targetID)/policy",
                 method: "PUT", body: input, authorizationToken: token)
@@ -89,7 +92,7 @@ final class ClozePolicySession {
             let canonical = try ClozeLearningPolicy.decode(result.target.policy)
             self.target = result.target
             policy = canonical
-            saved = true
+            savedPolicy = canonical
         }
     }
 }

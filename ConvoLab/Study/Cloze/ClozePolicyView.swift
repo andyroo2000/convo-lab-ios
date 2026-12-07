@@ -52,12 +52,12 @@ struct ClozePolicyView: View {
                 Toggle("Replace listening reviews when ready", isOn: $session.policy.replaceAudio)
                 Toggle("Keep listening practice", isOn: $session.policy.keepListening)
                 Toggle("Keep meaning practice", isOn: $session.policy.keepMeaning)
+                Text("Keep practice takes priority over automatic replacement.").font(.footnote).foregroundStyle(.secondary)
                 Text("Reading cards are optional. WaniKani and native reading can cover most reading practice; keep targeted cards where helpful.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             ClozePolicySiblingsView(session: session)
             Button("Save learning settings") { Task { await session.save() } }
         }.disabled(session.busy)
-            .onChange(of: session.policy) { _, _ in session.saved = false }
     }
 }

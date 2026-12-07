@@ -58,6 +58,7 @@ final class ClozePolicySessionTests: XCTestCase {
         let session = try ClozePolicySession(store: fixture.store, targetID: "target")
         session.target = fixture.lease.snapshot.target
         session.policy.keepListening = true
+        try fixture.store.clozeStudy.outbox.recordAuthoringExposure(targetID: "target")
         let data = try targetData(fixture.lease.snapshot.target, policy: session.policy, id: "other")
         MockURLProtocol.handler = { request in Self.response(request, data: data) }
         await session.save()
@@ -100,6 +101,30 @@ final class ClozePolicySessionTests: XCTestCase {
         XCTAssertEqual(session.policy.separationHours, 24)
         XCTAssertEqual(fixture.store.clozeStudy.outbox.state.pending.last?.event.kind, .preview)
         XCTAssertTrue(fixture.store.clozeStudy.outbox.state.prompts.isEmpty)
+    }
+
+    @MainActor
+    func testConflictRetainsDraftAndSaveRequiresInitializedReadiness() async throws {
+        let fixture = try fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let session = try ClozePolicySession(store: fixture.store, targetID: "target")
+        session.target = fixture.lease.snapshot.target
+        session.policy.keepMeaning = true
+        MockURLProtocol.handler = { _ in XCTFail("Missing progress must fail closed"); throw URLError(.cancelled) }
+        await session.save()
+        XCTAssertNotNil(session.error)
+        try fixture.store.clozeStudy.outbox.recordAuthoringExposure(targetID: "target")
+        MockURLProtocol.handler = { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 409, httpVersion: nil, headerFields: nil)!, Data("{}".utf8))
+        }
+        await session.save()
+        XCTAssertTrue(session.policy.keepMeaning)
+        XCTAssertEqual(session.target?.policyVersion, 1)
+        XCTAssertFalse(session.saved)
+        session.savedPolicy = session.policy
+        XCTAssertTrue(session.saved)
+        session.policy.keepMeaning = false
+        XCTAssertFalse(session.saved)
     }
 
     @MainActor

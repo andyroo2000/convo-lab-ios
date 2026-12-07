@@ -6,4 +6,4 @@ Sibling details are fetched in batches of 50 only on deliberate request. The scr
 
 Saves capture the account token and expected policy version. Local readiness is invalidated before the request, including lost responses. Errors retain the edited settings for retry; replacing them with server settings requires an explicit reload. Account activation guards prevent responses from an earlier account from publishing state.
 
-Validation: five focused tests passed, covering compatibility defaults, overrides, lost-response retry and readiness invalidation, response identity/account guards, missing siblings, and preview-before-display. The full app compiled for the simulator. CodeScene reviewed all six source/test files with no findings.
+Validation: six focused tests passed, covering compatibility defaults, overrides, lost-response retry and readiness invalidation, response identity/account guards, missing siblings, and preview-before-display. The full app compiled for the simulator. CodeScene reviewed all six source/test files with no findings.

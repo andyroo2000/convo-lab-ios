@@ -33,6 +33,7 @@ struct ClozePolicySiblingsView: View {
             Toggle("Keep practising this card", isOn: Binding(
                 get: { session.policy.keepCardIds.contains(member.id) },
                 set: { session.policy.keep(member.id, enabled: $0) }))
-        }
+        }.accessibilityElement(children: .contain)
+            .accessibilityLabel(card?.answer.firstNonEmptyString(for: ["restoredText", "expression"]) ?? "Sibling card")
     }
 }
