@@ -30,13 +30,21 @@ struct ClozeContextDraftStorage {
     func save(_ draft: ClozeContextLocalDraft) throws {
         guard draft.context.targetId == targetID else { throw APIClientError.invalidResponse }
         var drafts = try load()
-        drafts.removeAll { $0.context.id == draft.context.id }
-        drafts.append(draft)
+        if let index = drafts.firstIndex(where: { $0.context.id == draft.context.id }) { drafts[index] = draft }
+        else { drafts.append(draft) }
         try write(drafts)
     }
 
     func remove(contextID: String) throws {
         try write(load().filter { $0.context.id != contextID })
+    }
+
+    /// Called only by explicit recovery. Never discard an unreadable user document.
+    func preserveForRecovery() throws -> URL? {
+        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+        let destination = file.deletingPathExtension().appendingPathExtension("recovery-\(UUID().uuidString).json")
+        try FileManager.default.moveItem(at: file, to: destination)
+        return destination
     }
 
     private func write(_ drafts: [ClozeContextLocalDraft]) throws {
