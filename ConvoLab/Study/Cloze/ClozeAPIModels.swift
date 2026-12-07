@@ -1,0 +1,98 @@
+import Foundation
+
+struct ClozeTarget: nonisolated Codable, Identifiable, Sendable {
+    struct CardAvailability: nonisolated Codable, Identifiable, Sendable {
+        let id: String
+        let kind: String
+        let dueAt: Date?
+        let role: String
+        let policyReason: String?
+        let availableAt: Date?
+    }
+    let id: String
+    let label: String
+    let sense: String
+    let timeZone: String
+    let policy: JSONValue
+    let policyVersion: Int
+    let evidence: JSONValue
+    let cards: [CardAvailability]
+}
+
+struct ClozePreparedLease: nonisolated Codable, Identifiable, Sendable {
+    let id: String
+    let issuedAt: Date
+    let expiresAt: Date
+    var snapshot: ClozePreparedSnapshot
+}
+
+struct ClozePreparedSnapshot: nonisolated Codable, Sendable {
+    struct PreparedCard: nonisolated Codable, Sendable {
+        let id: String
+        var card: StudyCard
+        let schedule: JSONValue
+        let contentRevision: Int
+    }
+    struct Context: nonisolated Codable, Identifiable, Sendable {
+        struct Bundle: nonisolated Codable, Sendable {
+            let prompt: JSONValue
+            let answer: JSONValue
+        }
+        let id: String
+        let revision: Int
+        let evidenceVersion: Int
+        let bundle: Bundle
+    }
+    struct Rotation: nonisolated Codable, Sendable {
+        var cycle: Int
+        var remainingContextIds: [String]?
+        var lastContextId: String?
+    }
+    struct Exposure: nonisolated Codable, Sendable {
+        let cardId: String
+        let exposedAt: Date
+        let separationUntil: Date?
+        let previewSeparationUntil: Date?
+    }
+    let version: Int
+    let target: ClozeTarget
+    let productionCardId: String
+    var rotation: Rotation
+    var cards: [PreparedCard]
+    let contexts: [Context]
+    let exposures: [Exposure]
+}
+
+struct ClozeOfflineEvent: nonisolated Codable, Identifiable, Equatable, Sendable {
+    enum Kind: String, nonisolated Codable, Sendable { case review, practice, preview, audio }
+    let id: String
+    let attemptId: String
+    let cardId: String
+    let contextId: String?
+    let contextRevision: Int?
+    let kind: Kind
+    let shownAt: Date
+    var revealedAt: Date?
+    var reviewedAt: Date?
+    var rating: String?
+    let timeZone: String
+}
+
+struct ClozePendingUpload: nonisolated Codable, Identifiable, Sendable {
+    var id: String { event.id }
+    let targetID: String
+    let leaseID: String
+    let event: ClozeOfflineEvent
+    var rejection: String?
+}
+
+struct ClozeOfflineOutcome: nonisolated Codable, Sendable {
+    let attemptId: String
+    let status: String
+    let reason: String?
+    let invalidatedReviewIds: [String]
+}
+
+struct ClozeTargetsResponse: nonisolated Decodable, Sendable { let targets: [ClozeTarget] }
+struct ClozeLeaseResponse: nonisolated Decodable, Sendable { let lease: ClozePreparedLease }
+struct ClozeOutcomeResponse: nonisolated Decodable, Sendable { let outcome: ClozeOfflineOutcome }
