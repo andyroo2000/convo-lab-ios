@@ -2,6 +2,37 @@ import XCTest
 @testable import ConvoLab
 
 final class ClozeInitialLearningTests: XCTestCase {
+    override func tearDown() {
+        MockURLProtocol.handler = nil
+        super.tearDown()
+    }
+
+    @MainActor
+    func testServerDemotionOfALessonRequiresCanonicalProjectionRefresh() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let api = APIClient(baseURL: URL(string: "https://example.test")!, session: URLSession(configuration: configuration))
+        let fixture = try ClozeReviewFixture(client: api)
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let lease = try prepare(fixture)
+        let box = fixture.store.clozeStudy.outbox
+        let prompt = try box.beginLesson(targetID: "target", cardID: "card")
+        _ = try box.reveal(targetID: "target")
+        let grade = try box.grade(targetID: "target", rating: .easy)
+        XCTAssertFalse(grade.practice)
+        XCTAssertEqual(box.state.progress[lease.id]?.productionRun.dayCount, 0)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(grade.after.state.dueAt), try XCTUnwrap(grade.event.reviewedAt).addingTimeInterval(7 * 86400))
+        let attemptID = prompt.event.attemptId
+        MockURLProtocol.handler = { request in
+            let body = "{\"outcome\":{\"attemptId\":\"\(attemptID)\",\"status\":\"practice\",\"reason\":\"lesson_requires_new_card\",\"invalidatedReviewIds\":[]}}"
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+        }
+        try await box.flush { _ in }
+        XCTAssertTrue(box.state.pending.isEmpty)
+        XCTAssertEqual(box.state.progress[lease.id]?.requiresRefresh, true)
+        XCTAssertEqual(box.state.outcomes[attemptID]?.status, "practice")
+    }
+
     @MainActor
     func testTeachingReopensTheSameContextAndSchedulesOnceWithoutEvidence() async throws {
         let fixture = try ClozeReviewFixture()
