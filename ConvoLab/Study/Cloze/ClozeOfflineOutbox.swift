@@ -41,6 +41,7 @@ final class ClozeOfflineOutbox {
         var next = state
         try edit(&next)
         try ClozePendingIdentity.validate(next.pending, replacing: state.pending)
+        try ClozePendingIdentity.validatePlaybacks(next.playbacks, replacing: state.playbacks)
         ClozeLocalRetention.trimOutcomes(&next)
         try storage.save(next)
         state = next
@@ -67,6 +68,7 @@ final class ClozeOfflineOutbox {
 
     func hasUnfinishedWork(targetID: String) -> Bool {
         state.prompts[targetID] != nil || state.pending.contains { $0.targetID == targetID }
+            || state.playbacks.contains { $0.targetID == targetID }
     }
 
     /// Dismiss an expired or unwanted display without erasing its exposure receipts.
@@ -100,6 +102,9 @@ final class ClozeOfflineOutbox {
             for index in next.pending.indices where next.pending[index].event.attemptId == attemptID {
                 next.pending[index].rejection = nil
             }
+            for index in next.playbacks.indices where next.playbacks[index].attemptID == attemptID {
+                next.playbacks[index].rejection = nil
+            }
         }
     }
 
@@ -119,20 +124,58 @@ final class ClozeOfflineOutbox {
 
     private func drain(userID: Int, generation operationGeneration: Int, token: String?,
                        reconcile: @escaping @MainActor (ClozeOfflineOutcome) async throws -> Void) async throws {
-        while let pending = state.pending.first(where: { !isRejected($0.event.attemptId) }) {
+        while true {
             try ensureActive(userID, generation: operationGeneration)
-            guard let outcome = try await submit(pending, userID: userID, generation: operationGeneration, token: token) else { continue }
-            // Keep the receipt pending until canonical tombstones and card changes are consumed.
+            if let pending = state.pending.first(where: { !isRejected($0.event.attemptId) }) {
+                guard let outcome = try await submit(pending, userID: userID, generation: operationGeneration, token: token) else { continue }
+                try await reconcile(outcome)
+                try ensureActive(userID, generation: operationGeneration)
+                try acknowledge(pending, outcome: outcome)
+                continue
+            }
+            // Parent phases must be accepted before playback. A rejected parent keeps its audio for recovery.
+            guard let playback = state.playbacks.first(where: { candidate in
+                candidate.rejection == nil && !state.pending.contains { $0.event.attemptId == candidate.attemptID }
+            }) else { return }
+            guard let outcome = try await submitPlayback(playback, userID: userID, generation: operationGeneration, token: token) else { continue }
             try await reconcile(outcome)
             try ensureActive(userID, generation: operationGeneration)
             try update {
-                if Self.needsProjectionRefresh(outcome, pending: pending) {
-                    $0.progress[pending.leaseID]?.requiresRefresh = true
-                }
-                $0.outcomes[outcome.attemptId] = outcome
-                $0.outcomeRecordedAt[outcome.attemptId] = .now
-                $0.pending.removeAll { $0.id == pending.id }
+                if !outcome.invalidatedReviewIds.isEmpty { $0.progress[playback.leaseID]?.requiresRefresh = true }
+                $0.playbacks.removeAll { $0.id == playback.id }
             }
+        }
+    }
+
+    private func acknowledge(_ pending: ClozePendingUpload, outcome: ClozeOfflineOutcome) throws {
+        // Keep the receipt pending until canonical tombstones and card changes are consumed.
+        try update {
+            if Self.needsProjectionRefresh(outcome, pending: pending) { $0.progress[pending.leaseID]?.requiresRefresh = true }
+            $0.outcomes[outcome.attemptId] = outcome
+            $0.outcomeRecordedAt[outcome.attemptId] = .now
+            $0.pending.removeAll { $0.id == pending.id }
+        }
+    }
+
+    private func submitPlayback(_ pending: ClozePendingPlayback, userID: Int, generation operationGeneration: Int,
+                                token: String?) async throws -> ClozeOfflineOutcome? {
+        do {
+            let result: ClozePlaybackResponse = try await api.request(
+                "/api/study/cloze-pilot/\(pending.targetID)/attempts/\(pending.attemptID)/audio/\(pending.id)",
+                method: "POST", body: pending.event, authorizationToken: token)
+            try ensureActive(userID, generation: operationGeneration)
+            guard result.outcome.activityId == pending.id, result.outcome.attemptId == pending.attemptID,
+                  result.outcome.status == "recorded" else { throw APIClientError.invalidResponse }
+            return result.outcome.canonicalOutcome
+        } catch {
+            try ensureActive(userID, generation: operationGeneration)
+            guard Self.isPermanentRejection(error) else { throw error }
+            try update {
+                guard let index = $0.playbacks.firstIndex(where: { $0.id == pending.id }) else { return }
+                $0.playbacks[index].rejection = error.localizedDescription
+                $0.progress[pending.leaseID]?.requiresRefresh = true
+            }
+            return nil
         }
     }
 
