@@ -7,6 +7,7 @@ struct ClozeFrozenPrompt: nonisolated Codable, Sendable {
     var event: ClozeOfflineEvent
     var rotationAfterGrade: ClozePreparedSnapshot.Rotation? = nil
     var sameDayRelearning: Bool? = nil
+    var previousFamilyExposedAt: Date? = nil
 }
 
 /// One atomic document commits the frozen display and its exposure together.

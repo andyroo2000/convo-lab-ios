@@ -1,0 +1,416 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "production disabled",
+      "role": "production",
+      "expected": "production_disabled",
+      "policy": {
+        "enabled": false
+      },
+      "evidence": {},
+      "introduced": false,
+      "activated": false,
+      "productionActive": true,
+      "keep": false,
+      "mastery": "apprentice"
+    },
+    {
+      "name": "recognition first waits",
+      "role": "production",
+      "expected": "recognition_first",
+      "policy": {
+        "path": "recognition_first"
+      },
+      "evidence": {},
+      "introduced": false,
+      "activated": false,
+      "productionActive": true,
+      "keep": false,
+      "mastery": "apprentice"
+    },
+    {
+      "name": "recognition first success",
+      "role": "production",
+      "expected": null,
+      "policy": {
+        "path": "recognition_first"
+      },
+      "evidence": {
+        "recognitionSuccess": true
+      },
+      "introduced": false,
+      "activated": false,
+      "productionActive": true,
+      "keep": false,
+      "mastery": "apprentice"
+    },
+    {
+      "name": "guru waits below threshold",
+      "role": "production",
+      "expected": "recognition_first",
+      "policy": {
+        "path": "recognition_first",
+        "unlockAfter": "guru"
+      },
+      "evidence": {},
+      "introduced": false,
+      "activated": false,
+      "productionActive": true,
+      "keep": false,
+      "mastery": "apprentice"
+    },
+    {
+      "name": "guru reached",
+      "role": "production",
+      "expected": null,
+      "policy": {
+        "path": "recognition_first",
+        "unlockAfter": "guru"
+      },
+      "evidence": {},
+      "introduced": false,
+      "activated": false,
+      "productionActive": true,
+      "keep": false,
+      "mastery": "guru"
+    },
+    {
+      "name": "master waits at guru",
+      "role": "production",
+      "expected": "recognition_first",
+      "policy": {
+        "path": "recognition_first",
+        "unlockAfter": "master"
+      },
+      "evidence": {},
+      "introduced": false,
+      "activated": false,
+      "productionActive": true,
+      "keep": false,
+      "mastery": "guru"
+    },
+    {
+      "name": "introduced production stays available",
+      "role": "production",
+      "expected": null,
+      "policy": {
+        "path": "recognition_first"
+      },
+      "evidence": {},
+      "introduced": true,
+      "activated": false,
+      "productionActive": true,
+      "keep": false,
+      "mastery": "apprentice"
+    },
+    {
+      "name": "new audio waits",
+      "role": "audio",
+      "expected": "production_first",
+      "policy": {},
+      "evidence": {},
+      "introduced": false,
+      "activated": false,
+      "productionActive": true,
+      "keep": false,
+      "mastery": "apprentice"
+    },
+    {
+      "name": "introduced audio preserved",
+      "role": "audio",
+      "expected": null,
+      "policy": {},
+      "evidence": {},
+      "introduced": true,
+      "activated": false,
+      "productionActive": true,
+      "keep": false,
+      "mastery": "apprentice"
+    },
+    {
+      "name": "production unlocks audio",
+      "role": "audio",
+      "expected": null,
+      "policy": {},
+      "evidence": {
+        "productionSuccess": true
+      },
+      "introduced": false,
+      "activated": false,
+      "productionActive": true,
+      "keep": false,
+      "mastery": "apprentice"
+    },
+    {
+      "name": "listening override",
+      "role": "audio",
+      "expected": null,
+      "policy": {
+        "keepListening": true
+      },
+      "evidence": {},
+      "introduced": false,
+      "activated": false,
+      "productionActive": true,
+      "keep": false,
+      "mastery": "apprentice"
+    },
+    {
+      "name": "earned audio retirement",
+      "role": "audio",
+      "expected": "audio_retired",
+      "policy": {
+        "replaceAudio": true
+      },
+      "evidence": {
+        "audioRetirementEarned": true
+      },
+      "introduced": true,
+      "activated": false,
+      "productionActive": true,
+      "keep": false,
+      "mastery": "apprentice"
+    },
+    {
+      "name": "per card audio override",
+      "role": "audio",
+      "expected": null,
+      "policy": {
+        "replaceAudio": true
+      },
+      "evidence": {
+        "audioRetirementEarned": true
+      },
+      "introduced": false,
+      "activated": false,
+      "productionActive": true,
+      "keep": true,
+      "mastery": "apprentice"
+    },
+    {
+      "name": "meaning before activation",
+      "role": "meaning",
+      "expected": null,
+      "policy": {},
+      "evidence": {},
+      "introduced": false,
+      "activated": false,
+      "productionActive": true,
+      "keep": false,
+      "mastery": "apprentice"
+    },
+    {
+      "name": "meaning paused",
+      "role": "meaning",
+      "expected": "meaning_paused",
+      "policy": {},
+      "evidence": {},
+      "introduced": false,
+      "activated": true,
+      "productionActive": true,
+      "keep": false,
+      "mastery": "apprentice"
+    },
+    {
+      "name": "meaning retired",
+      "role": "meaning",
+      "expected": "meaning_retired",
+      "policy": {},
+      "evidence": {
+        "meaningRetirementEarned": true
+      },
+      "introduced": false,
+      "activated": true,
+      "productionActive": true,
+      "keep": false,
+      "mastery": "apprentice"
+    },
+    {
+      "name": "meaning keep override",
+      "role": "meaning",
+      "expected": null,
+      "policy": {
+        "keepMeaning": true
+      },
+      "evidence": {},
+      "introduced": false,
+      "activated": true,
+      "productionActive": true,
+      "keep": false,
+      "mastery": "apprentice"
+    },
+    {
+      "name": "reading protected",
+      "role": "reading",
+      "expected": null,
+      "policy": {},
+      "evidence": {
+        "meaningRetirementEarned": true
+      },
+      "introduced": false,
+      "activated": true,
+      "productionActive": true,
+      "keep": false,
+      "mastery": "apprentice"
+    },
+    {
+      "name": "comprehension protected",
+      "role": "comprehension",
+      "expected": null,
+      "policy": {},
+      "evidence": {},
+      "introduced": false,
+      "activated": true,
+      "productionActive": true,
+      "keep": false,
+      "mastery": "apprentice"
+    },
+    {
+      "name": "duplicate remains retired in keep both",
+      "role": "duplicate_production",
+      "expected": "duplicate_production_retired",
+      "policy": {
+        "path": "keep_both"
+      },
+      "evidence": {},
+      "introduced": false,
+      "activated": false,
+      "productionActive": true,
+      "keep": false,
+      "mastery": "apprentice"
+    },
+    {
+      "name": "duplicate per card restore",
+      "role": "duplicate_production",
+      "expected": null,
+      "policy": {},
+      "evidence": {},
+      "introduced": false,
+      "activated": false,
+      "productionActive": true,
+      "keep": true,
+      "mastery": "apprentice"
+    },
+    {
+      "name": "inactive production releases sibling",
+      "role": "meaning",
+      "expected": null,
+      "policy": {},
+      "evidence": {},
+      "introduced": false,
+      "activated": true,
+      "productionActive": false,
+      "keep": false,
+      "mastery": "apprentice"
+    }
+  ],
+  "runCases": [
+    {
+      "name": "first daily audio after long gap",
+      "events": [
+        {
+          "at": "2026-11-01T12:00:00Z",
+          "rating": "good",
+          "previous": "2026-10-24T12:00:00Z",
+          "kind": "review",
+          "sameDayRelearning": false
+        }
+      ],
+      "expected": {
+        "dayCount": 1,
+        "hasSuccess": true,
+        "hasListeningGap": true
+      }
+    },
+    {
+      "name": "later same day cannot earn gap",
+      "events": [
+        {
+          "at": "2026-11-01T12:00:00Z",
+          "rating": "good",
+          "previous": null,
+          "kind": "review",
+          "sameDayRelearning": false
+        },
+        {
+          "at": "2026-11-01T13:00:00Z",
+          "rating": "good",
+          "previous": "2026-10-24T12:00:00Z",
+          "kind": "review",
+          "sameDayRelearning": false
+        }
+      ],
+      "expected": {
+        "dayCount": 1,
+        "hasSuccess": true,
+        "hasListeningGap": false
+      }
+    },
+    {
+      "name": "lapse resets gap but not prior success",
+      "events": [
+        {
+          "at": "2026-11-01T12:00:00Z",
+          "rating": "good",
+          "previous": "2026-10-24T12:00:00Z",
+          "kind": "review",
+          "sameDayRelearning": false
+        },
+        {
+          "at": "2026-11-02T12:00:00Z",
+          "rating": "again",
+          "previous": null,
+          "kind": "review",
+          "sameDayRelearning": false
+        }
+      ],
+      "expected": {
+        "dayCount": 0,
+        "hasSuccess": true,
+        "hasListeningGap": false
+      }
+    },
+    {
+      "name": "lessons and practice are not retrieval evidence",
+      "events": [
+        {
+          "at": "2026-11-01T12:00:00Z",
+          "rating": "good",
+          "previous": null,
+          "kind": "lesson",
+          "sameDayRelearning": false
+        },
+        {
+          "at": "2026-11-02T12:00:00Z",
+          "rating": "good",
+          "previous": null,
+          "kind": "practice",
+          "sameDayRelearning": false
+        }
+      ],
+      "expected": {
+        "dayCount": 0,
+        "hasSuccess": false,
+        "hasListeningGap": false
+      }
+    },
+    {
+      "name": "same day relearning unlocks without a distinct day",
+      "events": [
+        {
+          "at": "2026-11-01T12:00:00Z",
+          "rating": "hard",
+          "previous": null,
+          "kind": "review",
+          "sameDayRelearning": true
+        }
+      ],
+      "expected": {
+        "dayCount": 0,
+        "hasSuccess": true,
+        "hasListeningGap": false
+      }
+    }
+  ]
+}

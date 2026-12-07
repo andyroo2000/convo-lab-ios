@@ -15,7 +15,8 @@ enum ClozePromptProjection {
         guard !["suspended", "buried"].contains(card.state.queueState) else { throw ClozeProjectionError.unavailable }
         if !practice { try requireAvailable(lease: lease, progress: progress, card: card, at: date) }
         guard cardID == lease.snapshot.productionCardId else {
-            return Selection(card: card, context: nil, rotationAfterGrade: progress.rotation, repeating: false)
+            return Selection(card: card, context: nil, rotationAfterGrade: progress.rotation,
+                repeating: progress.sameDayRelearning(card: card, at: date, timeZone: lease.snapshot.target.timeZone))
         }
         var snapshot = lease.snapshot
         snapshot.rotation = progress.rotation
@@ -29,7 +30,7 @@ enum ClozePromptProjection {
     private static func requireAvailable(lease: ClozePreparedLease, progress: ClozeLocalProgress,
                                          card: StudyCard, at date: Date) throws {
         guard progress.requiresRefresh != true else { throw ClozeProjectionError.unavailable }
-        guard let available = lease.snapshot.target.cards.first(where: { $0.id == card.reviewCardID })?.availableAt,
+        guard let available = ClozePolicyProjection.availableAt(cardID: card.reviewCardID, lease: lease, progress: progress),
               available <= date, progress.separated(cardID: card.reviewCardID, at: date) else { throw ClozeProjectionError.unavailable }
         if let due = card.state.dueAt, due > date { throw ClozeProjectionError.unavailable }
         if card.state.queueState == "new" {
