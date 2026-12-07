@@ -121,6 +121,31 @@ final class ClozeConversionTests: XCTestCase {
     }
 
     @MainActor
+    func testMissingDownloadedSourceDoesNotTrapAnAppliedConversion() async throws {
+        let fixture = try ClozeConversionFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.review.root) }
+        XCTAssertNoThrow(try fixture.session.verifyDownloadedCards([fixture.card()], targetID: "target"))
+        XCTAssertNoThrow(try fixture.session.verifyDownloadedCards([fixture.review.card], targetID: "target"))
+        XCTAssertThrowsError(try fixture.session.verifyDownloadedCards([fixture.review.card], targetID: "different"))
+    }
+
+    @MainActor
+    func testConflictWithFailedStatusLookupRetainsTheUncertainReceipt() async throws {
+        let fixture = try ClozeConversionFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.review.root) }
+        _ = try await fixture.preview()
+        MockURLProtocol.handler = { request in
+            if request.httpMethod == "POST" {
+                return ClozeConversionFixture.response(request, status: 409, data: Data("{\"message\":\"Conflict\"}".utf8))
+            }
+            throw URLError(.networkConnectionLost)
+        }
+        await fixture.session.apply()
+        XCTAssertFalse(fixture.session.pending?.rejected ?? true)
+        XCTAssertNotNil(try fixture.session.storage.load().first?.receipt)
+    }
+
+    @MainActor
     func testConflictForAppliedPlanRecoversCanonicalTarget() async throws {
         try await verifyAppliedConflict(deleted: false)
     }

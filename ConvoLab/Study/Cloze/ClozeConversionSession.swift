@@ -105,15 +105,22 @@ final class ClozeConversionSession {
         // Pull the conversion's canonical card membership before releasing the durable receipt.
         try await store.pullCardChangesForProgressionRevalidation(userID: ownerID, activationGeneration: accountGeneration)
         try ensureActive()
-        for source in saved.sourceCards {
-            guard try store.currentLocalCardIfPresent(for: source)?.clozeTargetId == target.id else {
-                throw ClozeConversionError(message: "Conversion succeeded. Retry to finish downloading the updated cards.")
-            }
-        }
+        try verifyDownloadedCards(saved.sourceCards, targetID: target.id)
         try storage.remove(saved.id, applied: true)
         pending = nil
         completedTargetID = target.id
         await store.refreshOverview()
+    }
+
+    func verifyDownloadedCards(_ sources: [StudyCard], targetID: String) throws {
+        for source in sources {
+            // A tombstoned or uncached source cannot be reviewed locally. Only
+            // a still-cached old membership needs another canonical download.
+            guard let current = try store.currentLocalCardIfPresent(for: source) else { continue }
+            guard current.clozeTargetId == targetID else {
+                throw ClozeConversionError(message: "Conversion succeeded. Retry to finish downloading the updated cards.")
+            }
+        }
     }
 
     private func applyTarget(_ saved: ClozePendingConversion) async throws -> ClozeTarget {
