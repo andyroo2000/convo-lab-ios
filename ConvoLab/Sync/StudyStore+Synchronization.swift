@@ -79,7 +79,7 @@ extension StudyStore {
             progress.refreshed = sessionResult.refreshed
             try requireCurrentActivation(userID, generation: activationGeneration)
 
-            progress.record(await captureSynchronizationFailure {
+            progress.record(await captureSynchronizationFailure(requiringRetry: true) {
                 try await self.refreshOfflineReserve(
                     userID: userID,
                     activationGeneration: activationGeneration,

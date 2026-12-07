@@ -185,6 +185,7 @@ final class StudyStore {
     var lastSyncAt: Date?
     var sessionInitialCardCount = 0
     var sessionCompletedCardIDs: Set<String> = []
+    var clozeOfflinePreparationErrors: [String: String] = [:]
     var clozeSkippedTargetIDs: Set<String> = []
     var clozeSessionGrades: [String: String] = [:]
     var invalidatedClozeReviewIDs: Set<String> = []
@@ -232,6 +233,7 @@ final class StudyStore {
         }
         sessionInitialCardCount = cards.count
         sessionCompletedCardIDs = []
+        clozeOfflinePreparationErrors = [:]
         clozeSkippedTargetIDs = []
         clozeSessionGrades = [:]
         invalidatedClozeReviewIDs = []
@@ -443,6 +445,7 @@ final class StudyStore {
         cardActionCardIDs = []
         sessionInitialCardCount = 0
         sessionCompletedCardIDs = []
+        clozeOfflinePreparationErrors = [:]
         clozeSkippedTargetIDs = []
         clozeSessionGrades = [:]
         invalidatedClozeReviewIDs = []
@@ -623,7 +626,13 @@ final class StudyStore {
                 $0.userID == userID && $0.mediaPreparedAt != nil
             }
         )
-        return (try? context.fetchCount(descriptor)) ?? 0
+        let snapshot = ClozeOfflineQueueSnapshot(cards: libraryCards, outbox: clozeStudy.outbox, at: .now)
+        let unavailable = libraryCards.filter { $0.requiresClozeAttempt && !snapshot.isPrepared($0) }
+            .reduce(into: Set<String>()) { $0.formUnion(StudyCardIdentity.identifiers(for: $1)) }
+        let total = (try? context.fetchCount(descriptor)) ?? 0
+        guard !unavailable.isEmpty else { return total }
+        let excluded = (try? StudyClozePreparedRecords.fetch(context: context, userID: userID, identifiers: unavailable)) ?? []
+        return max(0, total - excluded.count { $0.mediaPreparedAt != nil })
     }
 
     func refreshKnownKanji() async throws {
@@ -1105,12 +1114,17 @@ final class StudyStore {
     func markPrepared(cards: [StudyCard], clearingOtherRecords: Bool = false) {
         guard let userID = activeUserID else { return }
         let cachedKeys = mediaCache.cachedKeys(for: cards.flatMap(\.mediaURLs))
-        try? localCardRepository.updateMediaPreparedState(
-            for: cards,
-            userID: userID,
-            cachedKeys: cachedKeys,
-            clearingOtherRecords: clearingOtherRecords
-        )
+        do {
+            try localCardRepository.updateMediaPreparedState(
+                for: cards,
+                userID: userID,
+                cachedKeys: cachedKeys,
+                clearingOtherRecords: clearingOtherRecords
+            )
+            try updateClozePreparedState(cards, userID: userID)
+        } catch {
+            storageWriteErrorMessage = error.localizedDescription
+        }
     }
 
     private func acknowledgedCard(

@@ -104,25 +104,24 @@ extension StudyStore {
         return card.preservingSchedule(from: projected)
     }
 
-    func clozeSessionCards(_ candidates: [StudyCard]) -> [StudyCard] {
+    func clozeSessionCards(_ candidates: [StudyCard], allowsPreparation: Bool = false) -> [StudyCard] {
         var families = Set<String>()
+        let snapshot = ClozeOfflineQueueSnapshot(cards: candidates, outbox: clozeStudy.outbox, at: .now)
         return candidates.compactMap { candidate in
             let card = clozeProjectedCard(candidate)
-            guard let target = card.clozeTargetId else { return card }
-            guard !clozeSkippedTargetIDs.contains(target), clozeCardCanEnterSession(card), families.insert(target).inserted else { return nil }
+            guard card.requiresClozeAttempt else { return card }
+            guard let target = card.clozeTargetId, !clozeSkippedTargetIDs.contains(target),
+                  clozeCardCanEnterSession(card, snapshot: snapshot, allowsPreparation: allowsPreparation),
+                  families.insert(target).inserted else { return nil }
             return card
         }
     }
 
-    private func clozeCardCanEnterSession(_ card: StudyCard) -> Bool {
-        guard let target = card.clozeTargetId else { return true }
+    private func clozeCardCanEnterSession(_ card: StudyCard, snapshot: ClozeOfflineQueueSnapshot, allowsPreparation: Bool) -> Bool {
+        guard let target = card.clozeTargetId else { return false }
         if let prompt = clozeStudy.outbox.state.prompts[target] { return prompt.event.cardId == card.reviewCardID }
-        guard let leaseID = clozeStudy.outbox.state.leaseIDs[target],
-              let progress = clozeStudy.outbox.state.progress[leaseID],
-              let lease = try? clozeStudy.outbox.lease(leaseID) else { return true }
-        // An online session can refresh stale bundles; pending local work remains authoritative.
-        if !clozeStudy.outbox.hasUnfinishedWork(targetID: target) { return true }
-        return (try? ClozePromptProjection.select(lease: lease, progress: progress,
-            cardID: card.reviewCardID, at: .now, practice: false)) != nil
+        // Server-selected cards may prepare a new bundle. Restored local queues must already be ready.
+        if allowsPreparation && !clozeStudy.outbox.hasUnfinishedWork(targetID: target) { return true }
+        return snapshot.isReady(card)
     }
 }

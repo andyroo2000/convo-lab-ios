@@ -3,10 +3,14 @@ import SwiftData
 
 extension StudyStore {
     private var nextOfflineDueAt: Date? {
-        StudySessionPolicy.nextOfflineDueAt(
-            activeCards: cards,
-            libraryCards: libraryCards
-        )
+        let now = dueActivationScheduler.now
+        let active = Set(cards.map(\.reviewCardID))
+        let snapshot = ClozeOfflineQueueSnapshot(cards: libraryCards, outbox: clozeStudy.outbox, at: now)
+        let cloze = libraryCards.filter { $0.requiresClozeAttempt && !active.contains($0.reviewCardID) }
+            .compactMap { snapshot.availableAt($0) }.filter { $0 > now }.min()
+        let ordinary = StudySessionPolicy.nextOfflineDueAt(activeCards: cards,
+            libraryCards: libraryCards.filter { !$0.requiresClozeAttempt }, at: now)
+        return [cloze, ordinary].compactMap { $0 }.min()
     }
 
     func refreshOfflineReserve(
@@ -50,6 +54,14 @@ extension StudyStore {
             cards: cards + reserve.cards + persistedActiveCards,
             clearingOtherRecords: clearingOtherRecords
         )
+        try await prepareClozeReserve(cards + reserve.cards, userID: userID, generation: activationGeneration, preparesMedia: preparesMedia)
+        guard isCurrentActivation(userID, generation: activationGeneration) else { return }
+        loadLibraryCards(userID: userID)
+        scheduleNextOfflineActivation()
+        markPrepared(cards: cards + reserve.cards + persistedActiveCards)
+        if let failure = clozeOfflinePreparationErrors.values.sorted().first {
+            throw ClozeReservePreparationError(message: failure)
+        }
     }
 
     private func reconcileOmittedOfflineCards(
@@ -125,13 +137,16 @@ extension StudyStore {
             $0.formUnion(StudyCardIdentity.identifiers(for: $1))
         }
         var newlyDueCards: [StudyCard] = []
-        for card in libraryCards {
+        var families = Set(cards.compactMap(\.clozeTargetId))
+        let snapshot = ClozeOfflineQueueSnapshot(cards: libraryCards, outbox: clozeStudy.outbox, at: activationDate)
+        for card in snapshot.ordered(libraryCards.map(clozeProjectedCard)) {
             guard
                 !StudyCardIdentity.matches(card, any: pendingDeleteIDs),
                 card.isEligibleForOfflineStudy(at: activationDate)
             else {
                 continue
             }
+            guard canActivateOfflineCloze(card, snapshot: snapshot, excluding: families) else { continue }
             let identifiers = StudyCardIdentity.identifiers(for: card)
             guard
                 activeCardIdentifiers.isDisjoint(with: identifiers),
@@ -143,6 +158,7 @@ extension StudyStore {
             }
             activeCardIdentifiers.formUnion(identifiers)
             newlyDueCards.append(card)
+            families.formUnion([card.clozeTargetId].compactMap { $0 })
             record.isInActiveSession = true
         }
         return newlyDueCards
