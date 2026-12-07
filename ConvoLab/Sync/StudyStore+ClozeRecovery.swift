@@ -28,7 +28,7 @@ extension StudyStore {
         invalidatedClozeReviewIDs.formUnion(clozeSessionGrades.keys)
         clozeSessionGrades = [:]
         sessionCompletedCardIDs = sessionCompletedCardIDs.subtracting(Set(originals.map(\.id)))
-        loadLocalCards(userID: userID)
+        if !lessonSessionIsPresented { loadLocalCards(userID: userID) }
         loadLibraryCards(userID: userID)
         await refreshOverview()
     }

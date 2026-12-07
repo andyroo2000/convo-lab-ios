@@ -7,14 +7,14 @@ struct ClozeReservePreparationError: LocalizedError {
 }
 
 extension StudyStore {
-    func prepareClozeReserve(_ cards: [StudyCard], userID: Int, generation: Int, preparesMedia: Bool) async throws {
+    func prepareClozeReserve(_ cards: [StudyCard], userID: Int, generation: Int, preparesMedia: Bool, scope: ClozeLessonScope? = nil) async throws {
         let targets = cards.compactMap { card in card.clozeTargetId.map { ($0, card) } }
         let grouped = Dictionary(grouping: targets, by: { $0.0 }).mapValues { $0.map { $0.1 } }
         clozeOfflinePreparationErrors = clozeOfflinePreparationErrors.filter { grouped[$0.key] != nil }
         for target in grouped.keys.sorted() {
             do {
                 let retriesMedia = clozeOfflinePreparationErrors[target] != nil
-                try await prepareClozeFamily(target, cards: grouped[target] ?? [], userID: userID, generation: generation, preparesMedia: preparesMedia || retriesMedia)
+                try await prepareClozeFamily(target, cards: grouped[target] ?? [], userID: userID, generation: generation, preparesMedia: preparesMedia || retriesMedia, scope: scope)
                 clozeOfflinePreparationErrors.removeValue(forKey: target)
             } catch {
                 guard isCurrentActivation(userID, generation: generation), !Task.isCancelled else { throw CancellationError() }
@@ -24,12 +24,12 @@ extension StudyStore {
         }
     }
 
-    private func prepareClozeFamily(_ target: String, cards: [StudyCard], userID: Int, generation: Int, preparesMedia: Bool) async throws {
+    private func prepareClozeFamily(_ target: String, cards: [StudyCard], userID: Int, generation: Int, preparesMedia: Bool, scope: ClozeLessonScope?) async throws {
         let lease = try await clozeStudy.prepare(targetID: target)
         guard isCurrentActivation(userID, generation: generation) else { throw CancellationError() }
         let urls = try clozeBundleMedia(lease)
         for card in cards where card.state.queueState == "new" {
-            try await clozeStudy.reserveIntroduction(lease: lease, cardID: card.reviewCardID)
+            try await clozeStudy.reserveIntroduction(lease: lease, cardID: card.reviewCardID, scope: scope)
         }
         if preparesMedia {
             await mediaCache.prepare(urls: urls, category: "offline-study")

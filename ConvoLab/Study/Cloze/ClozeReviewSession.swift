@@ -9,20 +9,25 @@ final class ClozeReviewSession {
     var error: String?
     private var generation = 0
     private var accountGeneration: Int?
+    private var lessonQuiz = false
+    private var quizAnswerVisible = false
 
-    var revealed: Bool { prompt?.event.revealedAt != nil }
+    var revealed: Bool { prompt?.event.revealedAt != nil && (!lessonQuiz || quizAnswerVisible) }
 
-    func begin(card: StudyCard, practice: Bool, store: StudyStore) async {
+    func begin(card: StudyCard, practice: Bool, store: StudyStore, lesson: Bool = false, teaching: Bool = false) async {
         guard !busy else { return }
         busy = true
         completed = false
         error = nil
+        lessonQuiz = lesson && !teaching
+        quizAnswerVisible = false
         let current = generation
         let account = store.accountActivationGeneration
         defer { if generation == current { busy = false } }
         do {
-            let frozen = try await store.beginClozeReview(card: card, practice: practice)
+            var frozen = try await store.beginClozeReview(card: card, practice: practice, lesson: lesson)
             guard generation == current, store.accountActivationGeneration == account, !Task.isCancelled else { return }
+            if teaching { frozen = try store.clozeStudy.outbox.reveal(targetID: frozen.targetID) }
             prompt = frozen
             accountGeneration = account
         } catch {
@@ -34,9 +39,11 @@ final class ClozeReviewSession {
     func reveal(store: StudyStore) throws {
         let frozen = try currentPrompt(store: store)
         prompt = try store.clozeStudy.outbox.reveal(targetID: frozen.targetID)
+        quizAnswerVisible = true
     }
 
     func grade(_ rating: ReviewRating, store: StudyStore) throws -> ClozeLocalGradeResult {
+        guard revealed else { throw ClozeProjectionError.invalidEvent }
         let frozen = try currentPrompt(store: store)
         let result = try store.gradeClozeReview(targetID: frozen.targetID, rating: rating)
         prompt = nil

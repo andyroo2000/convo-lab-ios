@@ -5,6 +5,7 @@ struct ClozeStudyReviewView: View {
     let player: StudyAudioPlayer
     let card: StudyCard
     let practice: Bool
+    var lesson = false
     let completed: (ClozeLocalGradeResult, ReviewRating) -> Void
     @State private var session = ClozeReviewSession()
     @State private var confirmsRecovery = false
@@ -93,7 +94,7 @@ struct ClozeStudyReviewView: View {
     }
 
     private func begin() async {
-        await session.begin(card: card, practice: practice, store: store)
+        await session.begin(card: card, practice: practice, store: store, lesson: lesson)
         guard session.prompt?.card.shouldAutoplayPromptAudio == true, !session.revealed else { return }
         await session.play(store: store, player: player)
     }

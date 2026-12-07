@@ -69,7 +69,7 @@ final class ClozeStudyCoordinator {
         return lease
     }
 
-    func reserveIntroduction(lease: ClozePreparedLease, cardID: String) async throws {
+    func reserveIntroduction(lease: ClozePreparedLease, cardID: String, scope: ClozeLessonScope? = nil) async throws {
         let operation = try operation()
         try requireCurrent(lease)
         let progress = try outbox.state.progress[lease.id] ?? ClozeLocalProgress(lease: lease)
@@ -88,7 +88,7 @@ final class ClozeStudyCoordinator {
         }) {
             try await self.api.request(
                 "/api/study/cloze-pilot/\(lease.snapshot.target.id)/offline/\(lease.id)/introductions/\(id)",
-                method: "POST", body: ["cardId": cardID], authorizationToken: operation.token)
+                method: "POST", body: ClozeIntroductionInput(cardId: cardID, scope: scope), authorizationToken: operation.token)
         }
         try requireCurrent(lease)
         let reservation = response.reservation

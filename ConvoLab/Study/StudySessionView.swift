@@ -161,7 +161,7 @@ struct StudySessionView: View {
         } else if practiceComplete {
             practiceCompleteContent
         } else if let card, card.requiresClozeAttempt {
-            ClozeStudyReviewView(store: store, player: player, card: card, practice: practiceMode) { result, rating in
+            ClozeStudyReviewView(store: store, player: player, card: card, practice: practiceMode, lesson: mode == .lessons) { result, rating in
                 completeClozeReview(result, rating: rating)
             }
             .id("\(card.id):\(clozePresentationID)")
@@ -548,58 +548,51 @@ struct StudySessionView: View {
                             )
                             .font(.caption.bold())
                             .foregroundStyle(.secondary)
-                            if let heading = previewCard.presentation.back.heading
-                                ?? previewCard.presentation.front.heading
-                            {
-                                StudyRubyText(
-                                    heading,
-                                    knownKanji: store.knownKanji,
-                                    pointSize: 28,
-                                    weight: .semibold,
-                                    color: UIColor(StudyWashiStyle.ink),
-                                    readingColor: UIColor(StudyWashiStyle.secondaryInk)
-                                )
-                            }
-                            lessonAudioButton(for: previewCard)
-                            ForEach(previewCard.presentation.back.textBlocks.prefix(2)) { block in
-                                Text(block.text)
-                                    .multilineTextAlignment(.center)
-                                    .foregroundStyle(StudyWashiStyle.ink)
+                            if previewCard.requiresClozeAttempt {
+                                ClozeLessonPreviewView(store: store, player: player, card: previewCard) { ready in
+                                    lessonNavigation(ready: ready)
+                                }
+                                .id(previewCard.id)
+                            } else {
+                                ordinaryLessonCard(previewCard)
+                                lessonNavigation(ready: true)
                             }
                         }
                         .frame(maxWidth: .infinity)
                         .padding()
                         .background(.white.opacity(0.8), in: .rect(cornerRadius: 16))
                     }
-                    HStack {
-                        Button("Previous") {
-                            lessonPreviewIndex = max(0, lessonPreviewIndex - 1)
-                        }
-                        .disabled(lessonPreviewIndex == 0)
-
-                        Spacer()
-
-                        if lessonPreviewIndex == store.cards.count - 1 {
-                            Button("Start Quiz") {
-                                lessonPreview = false
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(.green)
-                        } else {
-                            Button("Next") {
-                                lessonPreviewIndex = min(
-                                    store.cards.count - 1,
-                                    lessonPreviewIndex + 1
-                                )
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(.green)
-                        }
-                    }
-                    .controlSize(.large)
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func ordinaryLessonCard(_ previewCard: StudyCard) -> some View {
+        if let heading = previewCard.presentation.back.heading ?? previewCard.presentation.front.heading {
+            StudyRubyText(heading, knownKanji: store.knownKanji, pointSize: 28, weight: .semibold,
+                          color: UIColor(StudyWashiStyle.ink), readingColor: UIColor(StudyWashiStyle.secondaryInk))
+        }
+        lessonAudioButton(for: previewCard)
+        ForEach(previewCard.presentation.back.textBlocks.prefix(2)) { block in
+            Text(block.text).multilineTextAlignment(.center).foregroundStyle(StudyWashiStyle.ink)
+        }
+    }
+
+    private func lessonNavigation(ready: Bool) -> some View {
+        HStack {
+            Button("Previous") { lessonPreviewIndex = max(0, lessonPreviewIndex - 1) }
+                .disabled(lessonPreviewIndex == 0)
+            Spacer()
+            if lessonPreviewIndex == store.cards.count - 1 {
+                Button("Start Quiz") { lessonPreview = false }
+                    .buttonStyle(.borderedProminent).tint(.green).disabled(!ready)
+            } else {
+                Button("Next") { lessonPreviewIndex = min(store.cards.count - 1, lessonPreviewIndex + 1) }
+                    .buttonStyle(.borderedProminent).tint(.green).disabled(!ready)
+            }
+        }
+        .controlSize(.large)
     }
 
     @ViewBuilder
