@@ -171,6 +171,9 @@ final class APIClient {
         request.timeoutInterval = timeout
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("1", forHTTPHeaderField: "X-Study-Writing")
+        if ["/api/study/session/start", "/api/study/overview"].contains(path) {
+            request.setValue("rotating_cloze_offline_v1", forHTTPHeaderField: "X-ConvoLab-Review-Capabilities")
+        }
         if let token = authorizationToken ?? accessToken {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }

@@ -1,0 +1,80 @@
+import Foundation
+
+@MainActor
+@Observable
+final class ClozeReviewSession {
+    private(set) var prompt: ClozeFrozenPrompt?
+    private(set) var busy = false
+    private(set) var completed = false
+    var error: String?
+    private var generation = 0
+    private var accountGeneration: Int?
+
+    var revealed: Bool { prompt?.event.revealedAt != nil }
+
+    func begin(card: StudyCard, practice: Bool, store: StudyStore) async {
+        guard !busy else { return }
+        busy = true
+        completed = false
+        error = nil
+        let current = generation
+        let account = store.accountActivationGeneration
+        defer { if generation == current { busy = false } }
+        do {
+            let frozen = try await store.beginClozeReview(card: card, practice: practice)
+            guard generation == current, store.accountActivationGeneration == account, !Task.isCancelled else { return }
+            prompt = frozen
+            accountGeneration = account
+        } catch {
+            guard generation == current, store.accountActivationGeneration == account else { return }
+            self.error = error.localizedDescription
+        }
+    }
+
+    func reveal(store: StudyStore) throws {
+        let frozen = try currentPrompt(store: store)
+        prompt = try store.clozeStudy.outbox.reveal(targetID: frozen.targetID)
+    }
+
+    func grade(_ rating: ReviewRating, store: StudyStore) throws -> ClozeLocalGradeResult {
+        let frozen = try currentPrompt(store: store)
+        let result = try store.gradeClozeReview(targetID: frozen.targetID, rating: rating)
+        prompt = nil
+        completed = true
+        generation += 1
+        return result
+    }
+
+    func play(store: StudyStore, player: StudyAudioPlayer) async {
+        do {
+            let frozen = try currentPrompt(store: store)
+            let surface: ClozePlaybackEvent.Surface = revealed ? .answer : .prompt
+            let face = revealed ? frozen.card.presentation.back : frozen.card.presentation.front
+            guard let remote = face.audioURL, let local = await store.playableMediaURL(for: remote) else { return }
+            let current = try currentPrompt(store: store)
+            guard current.event.id == frozen.event.id, !Task.isCancelled, !player.isBlockedByLongFormAudio else { return }
+            try store.clozeStudy.outbox.recordPlayback(targetID: frozen.targetID, surface: surface)
+            player.play(url: local, trackID: "cloze-\(frozen.event.attemptId)-\(surface.rawValue)")
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func close(store: StudyStore) throws {
+        let frozen = try currentPrompt(store: store)
+        try store.closeClozePrompt(targetID: frozen.targetID)
+        stop()
+    }
+
+    func stop() {
+        generation += 1
+        prompt = nil
+        busy = false
+    }
+
+    private func currentPrompt(store: StudyStore) throws -> ClozeFrozenPrompt {
+        guard accountGeneration == store.accountActivationGeneration, let prompt,
+              store.clozeStudy.outbox.state.prompts[prompt.targetID]?.event.id == prompt.event.id else {
+            throw ClozeProjectionError.unavailable
+        }
+        return prompt
+    }
+}
