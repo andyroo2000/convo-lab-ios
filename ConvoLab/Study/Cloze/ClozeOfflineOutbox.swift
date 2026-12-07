@@ -57,6 +57,9 @@ final class ClozeOfflineOutbox {
             $0.leaseIDs[lease.snapshot.target.id] = lease.id
             let retained = ClozeLocalRetention.referencedLeases($0)
             $0.progress = $0.progress.filter { retained.contains($0.key) }
+            $0.introductionRequests = $0.introductionRequests.filter {
+                retained.contains(String($0.key.prefix(while: { $0 != ":" })))
+            }
         }
         // Pending attempts retain their original lease even after a target is refreshed.
         try? storage.bundles.prune(keeping: ClozeLocalRetention.referencedLeases(state))

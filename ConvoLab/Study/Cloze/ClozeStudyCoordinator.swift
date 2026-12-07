@@ -40,42 +40,96 @@ final class ClozeStudyCoordinator {
         guard !outbox.hasUnfinishedWork(targetID: targetID) else { throw ClozeProjectionError.pendingReviews }
         let id = outbox.state.preparing[targetID] ?? ClientIdentifier.ulid().lowercased()
         try outbox.update { $0.preparing[targetID] = id }
-        let response: ClozeLeaseResponse = try await api.request(
-            "/api/study/cloze-pilot/\(targetID)/offline/\(id)", method: "POST", authorizationToken: operation.token)
-        try ensureCurrent(operation)
-        guard response.lease.id == id, response.lease.snapshot.target.id == targetID else { throw APIClientError.invalidResponse }
+        let response: ClozeLeaseResponse = try await request(operation: operation, onRejection: {
+            try self.clearPreparation(targetID: targetID, id: id)
+        }) {
+            try await self.api.request("/api/study/cloze-pilot/\(targetID)/offline/\(id)",
+                                       method: "POST", authorizationToken: operation.token)
+        }
+        return try adopt(response.lease, targetID: targetID, id: id, at: date)
+    }
+
+    private func adopt(_ lease: ClozePreparedLease, targetID: String, id: String, at date: Date) throws -> ClozePreparedLease {
+        guard lease.id == id, lease.snapshot.target.id == targetID else { throw APIClientError.invalidResponse }
+        // An overlapping preparation may already have adopted this bundle and started a prompt.
+        if let current = try cached(targetID: targetID, at: date) {
+            try clearPreparation(targetID: targetID, id: id)
+            return current
+        }
+        guard outbox.state.preparing[targetID] == id else { throw CancellationError() }
         do {
-            guard response.lease.expiresAt > date else { throw ClozeProjectionError.unavailable }
-            try outbox.cache(response.lease)
+            guard lease.expiresAt > max(date, .now) else { throw ClozeProjectionError.unavailable }
+            try outbox.cache(lease)
         } catch {
-            // A newly frozen/graded local attempt can win while preparation is awaiting the network.
-            // Do not later adopt this now-stale snapshot under the original preparation identity.
-            try outbox.update { $0.preparing.removeValue(forKey: targetID) }
+            // Never adopt a stale response later if local work won while the request was in flight.
+            try clearPreparation(targetID: targetID, id: id)
             throw error
         }
-        try outbox.update { $0.preparing.removeValue(forKey: targetID) }
-        return response.lease
+        try clearPreparation(targetID: targetID, id: id)
+        return lease
     }
 
     func reserveIntroduction(lease: ClozePreparedLease, cardID: String) async throws {
         let operation = try operation()
-        var progress = try outbox.state.progress[lease.id] ?? ClozeLocalProgress(lease: lease)
+        try requireCurrent(lease)
+        let progress = try outbox.state.progress[lease.id] ?? ClozeLocalProgress(lease: lease)
         if progress.introductions[cardID] != nil { return }
         let key = "\(lease.id):\(cardID)"
         let id = outbox.state.introductionRequests[key] ?? ClientIdentifier.ulid().lowercased()
-        try outbox.update { $0.introductionRequests[key] = id }
-        let response: ClozeIntroductionResponse = try await api.request(
-            "/api/study/cloze-pilot/\(lease.snapshot.target.id)/offline/\(lease.id)/introductions/\(id)",
-            method: "POST", body: ["cardId": cardID], authorizationToken: operation.token)
-        try ensureCurrent(operation)
-        guard response.reservation.id == id, response.reservation.cardId == cardID,
-              response.reservation.leaseId == lease.id else { throw APIClientError.invalidResponse }
-        // Preserve progress created by another operation while this request was in flight.
-        progress = outbox.state.progress[lease.id] ?? progress
-        progress.introductions[cardID] = response.reservation.reservedAt
         try outbox.update {
-            $0.progress[lease.id] = progress
+            $0.introductionRequests[key] = id
+            if $0.progress[lease.id] == nil { $0.progress[lease.id] = progress }
+        }
+        let response: ClozeIntroductionResponse = try await request(operation: operation, onRejection: {
+            try self.outbox.update {
+                if $0.introductionRequests[key] == id { $0.introductionRequests.removeValue(forKey: key) }
+                $0.progress[lease.id]?.requiresRefresh = true
+            }
+        }) {
+            try await self.api.request(
+                "/api/study/cloze-pilot/\(lease.snapshot.target.id)/offline/\(lease.id)/introductions/\(id)",
+                method: "POST", body: ["cardId": cardID], authorizationToken: operation.token)
+        }
+        try requireCurrent(lease)
+        let reservation = response.reservation
+        guard reservation.id == id, reservation.cardId == cardID, reservation.leaseId == lease.id,
+              reservation.expiresAt == lease.expiresAt, reservation.reservedAt >= lease.issuedAt,
+              reservation.reservedAt < reservation.expiresAt else { throw APIClientError.invalidResponse }
+        try outbox.update {
+            // Preserve progress created by another operation while this request was in flight.
+            var current = $0.progress[lease.id] ?? progress
+            current.introductions[cardID] = reservation.reservedAt
+            $0.progress[lease.id] = current
             $0.introductionRequests.removeValue(forKey: key)
+        }
+    }
+
+    private func requireCurrent(_ lease: ClozePreparedLease) throws {
+        guard outbox.state.leaseIDs[lease.snapshot.target.id] == lease.id, lease.expiresAt > .now else {
+            throw ClozeProjectionError.unavailable
+        }
+    }
+
+    private func clearPreparation(targetID: String, id: String) throws {
+        try outbox.update {
+            if $0.preparing[targetID] == id { $0.preparing.removeValue(forKey: targetID) }
+        }
+    }
+
+    private func request<Response>(operation: Operation, onRejection: () throws -> Void,
+                                   send: () async throws -> Response) async throws -> Response {
+        do {
+            let response = try await send()
+            try ensureCurrent(operation)
+            return response
+        } catch {
+            try ensureCurrent(operation)
+            if case let APIClientError.rejected(status, _) = error, [400, 404, 409, 410, 422].contains(status) {
+                try onRejection()
+            }
+            // Preserve identity for lost/malformed responses: the server may have committed.
+            // Authentication and rate limits also retry the same intent with a fresh operation token.
+            throw error
         }
     }
 
@@ -98,6 +152,7 @@ final class ClozeStudyCoordinator {
     }
 
     private func operation() throws -> Operation {
+        if recoveryMessage != nil { throw ClozePreparationError.recoveryRequired }
         guard let userID, outbox.activeUserID == userID else { throw CancellationError() }
         return Operation(userID: userID, generation: generation, token: api.accessToken)
     }
@@ -116,4 +171,10 @@ struct ClozeIntroductionResponse: nonisolated Decodable, Sendable {
         let expiresAt: Date
     }
     let reservation: Reservation
+}
+
+enum ClozePreparationError: LocalizedError {
+    case recoveryRequired
+
+    var errorDescription: String? { "Stored cloze reviews need recovery before studying can continue." }
 }

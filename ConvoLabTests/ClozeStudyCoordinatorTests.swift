@@ -17,7 +17,8 @@ final class ClozeStudyCoordinatorTests: XCTestCase {
         MockURLProtocol.handler = { request in
             (HTTPURLResponse(url: request.url!, statusCode: 503, httpVersion: nil, headerFields: nil)!, Data())
         }
-        do { _ = try await coordinator.prepare(targetID: "target"); XCTFail("Expected unavailable network") } catch {}
+        do { _ = try await coordinator.prepare(targetID: "target"); XCTFail("Expected unavailable network") }
+        catch let APIClientError.rejected(status, _) { XCTAssertEqual(status, 503) }
         let identity = try XCTUnwrap(coordinator.outbox.state.preparing["target"])
         XCTAssertEqual(identity, identity.lowercased())
         let template = try leaseJSON()
@@ -45,7 +46,8 @@ final class ClozeStudyCoordinatorTests: XCTestCase {
         MockURLProtocol.handler = { request in
             (HTTPURLResponse(url: request.url!, statusCode: 503, httpVersion: nil, headerFields: nil)!, Data())
         }
-        do { try await coordinator.reserveIntroduction(lease: lease, cardID: "card"); XCTFail("Expected network failure") } catch {}
+        do { try await coordinator.reserveIntroduction(lease: lease, cardID: "card"); XCTFail("Expected network failure") }
+        catch let APIClientError.rejected(status, _) { XCTAssertEqual(status, 503) }
         let identity = try XCTUnwrap(coordinator.outbox.state.introductionRequests["lease-id:card"])
         XCTAssertEqual(identity, identity.lowercased())
         let restored = ClozeStudyCoordinator(api: api, root: root)
@@ -64,23 +66,108 @@ final class ClozeStudyCoordinatorTests: XCTestCase {
     }
 
     @MainActor
-    func testAccountSwitchDiscardsInFlightPreparation() async throws {
+    func testAccountSwitchAndRecoveryDiscardInFlightPreparation() async throws {
+        for recover in [false, true] {
+            let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let coordinator = ClozeStudyCoordinator(api: client(), root: root)
+            coordinator.activate(userID: 1)
+            try respondToPreparation {
+                if recover { XCTAssertNotNil(try coordinator.recover()) }
+                else { coordinator.activate(userID: 2) }
+            }
+            do { _ = try await coordinator.prepare(targetID: "target"); XCTFail("Expected stale response cancellation") }
+            catch is CancellationError {}
+            XCTAssertEqual(coordinator.outbox.activeUserID, recover ? 1 : 2)
+            XCTAssertTrue(coordinator.outbox.state.leaseIDs.isEmpty)
+            XCTAssertTrue(coordinator.outbox.state.preparing.isEmpty)
+        }
+    }
+
+    @MainActor
+    func testPermanentPreparationRejectionClearsIdentityButAuthenticationKeepsIt() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let coordinator = ClozeStudyCoordinator(api: client(), root: root)
         coordinator.activate(userID: 1)
+        for status in [401, 429, 503, 404, 409, 410, 422] {
+            MockURLProtocol.handler = { request in
+                (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, Data())
+            }
+            do { _ = try await coordinator.prepare(targetID: "target"); XCTFail("Expected rejection") }
+            catch let APIClientError.rejected(actual, _) { XCTAssertEqual(actual, status) }
+            XCTAssertEqual(coordinator.outbox.state.preparing["target"] == nil, [404, 409, 410, 422].contains(status))
+        }
+    }
+
+    @MainActor
+    func testReservationRejectionInvalidatesLeaseAndRefreshPrunesIntent() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let coordinator = ClozeStudyCoordinator(api: client(), root: root)
+        coordinator.activate(userID: 1)
+        let lease = try fixture()
+        try coordinator.outbox.cache(lease)
+        MockURLProtocol.handler = { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 409, httpVersion: nil, headerFields: nil)!, Data())
+        }
+        do { try await coordinator.reserveIntroduction(lease: lease, cardID: "card"); XCTFail("Expected rejection") }
+        catch let APIClientError.rejected(status, _) { XCTAssertEqual(status, 409) }
+        XCTAssertEqual(coordinator.outbox.state.progress[lease.id]?.requiresRefresh, true)
+        XCTAssertTrue(coordinator.outbox.state.introductionRequests.isEmpty)
+        try coordinator.outbox.update { $0.introductionRequests["lease-id:other"] = "old-intent" }
+        let template = try leaseJSON()
+        MockURLProtocol.handler = { request in
+            let data = Data(template.replacingOccurrences(of: "lease-id", with: request.url!.lastPathComponent).utf8)
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        let refreshed = try await coordinator.prepare(targetID: "target")
+        XCTAssertNotEqual(refreshed.id, lease.id)
+        XCTAssertTrue(coordinator.outbox.state.introductionRequests.isEmpty)
+        XCTAssertNil(coordinator.outbox.state.progress[lease.id])
+    }
+
+    @MainActor
+    func testLateReservationCannotRecreateDiscardedLeaseProgress() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let coordinator = ClozeStudyCoordinator(api: client(), root: root)
+        coordinator.activate(userID: 1)
+        let lease = try fixture()
+        try coordinator.outbox.cache(lease)
+        let replacement = ClozePreparedLease(id: "replacement", issuedAt: lease.issuedAt,
+            expiresAt: lease.expiresAt, snapshot: lease.snapshot)
+        let reserved = ISO8601Milliseconds.string(from: lease.issuedAt)
+        let expires = ISO8601Milliseconds.string(from: lease.expiresAt)
+        MockURLProtocol.deferredHandler = { request, complete in
+            Task { @MainActor in
+                do {
+                    try coordinator.outbox.cache(replacement)
+                    let id = request.url!.lastPathComponent
+                    let data = Data("{\"reservation\":{\"id\":\"\(id)\",\"cardId\":\"card\",\"leaseId\":\"lease-id\",\"reservedAt\":\"\(reserved)\",\"expiresAt\":\"\(expires)\"}}".utf8)
+                    complete(.success((HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, data)))
+                } catch { complete(.failure(error)) }
+            }
+        }
+        do { try await coordinator.reserveIntroduction(lease: lease, cardID: "card"); XCTFail("Expected stale lease") }
+        catch ClozeProjectionError.unavailable {}
+        XCTAssertEqual(coordinator.outbox.state.leaseIDs["target"], "replacement")
+        XCTAssertNil(coordinator.outbox.state.progress[lease.id])
+        XCTAssertTrue(coordinator.outbox.state.introductionRequests.isEmpty)
+    }
+
+    @MainActor
+    private func respondToPreparation(beforeReply: @escaping @MainActor () throws -> Void) throws {
         let template = try leaseJSON()
         MockURLProtocol.deferredHandler = { request, complete in
             Task { @MainActor in
-                coordinator.activate(userID: 2)
-                let data = Data(template.replacingOccurrences(of: "lease-id", with: request.url!.lastPathComponent).utf8)
-                complete(.success((HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, data)))
+                do {
+                    try beforeReply()
+                    let data = Data(template.replacingOccurrences(of: "lease-id", with: request.url!.lastPathComponent).utf8)
+                    complete(.success((HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, data)))
+                } catch { complete(.failure(error)) }
             }
         }
-        do { _ = try await coordinator.prepare(targetID: "target"); XCTFail("Expected stale response cancellation") }
-        catch is CancellationError {}
-        XCTAssertEqual(coordinator.outbox.activeUserID, 2)
-        XCTAssertTrue(coordinator.outbox.state.leaseIDs.isEmpty)
     }
 
     @MainActor
