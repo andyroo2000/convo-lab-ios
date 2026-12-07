@@ -21,6 +21,8 @@ struct StudyHomeView: View {
                     ClozeSyncStatusView(store: store)
                     leaf(review: true)
                     leaf(review: false)
+                    NavigationLink("Convert existing cards") { ClozeConversionView(store: store, player: player) }
+                        .frame(minHeight: 44)
                     DailyAudioView(store: dailyAudio, player: drillPlayer, capabilities: store.capabilities.dailyAudio)
                     if store.cards.isEmpty, store.sessionCounts.hasRemainingReviews {
                         Button("Load Next Study Batch") { Task { await store.loadNextReviewBatch() } }
