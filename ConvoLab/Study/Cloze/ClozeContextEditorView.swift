@@ -82,6 +82,11 @@ struct ClozeContextEditorView: View {
                 if draft.context.editorVersion > 0 {
                     Button("Publish context") { Task { await session.change(.publish) } }
                         .disabled(draft.content != draft.context.draft)
+                    if draft.content.sourceCardID != nil {
+                        ClozeSourceRetirementView(editor: session)
+                            .id("retire-\(draft.context.id)-\(draft.context.editorVersion)")
+                            .disabled(draft.content != draft.context.draft)
+                    }
                     if draft.context.revision > 0 {
                         Button(draft.context.disabledAt == nil ? "Disable context" : "Re-enable context") {
                             Task { await session.change(draft.context.disabledAt == nil ? .disable : .enable) }
