@@ -626,11 +626,17 @@ final class StudyStore {
                 $0.userID == userID && $0.mediaPreparedAt != nil
             }
         )
-        let records = (try? context.fetch(descriptor)) ?? []
         let snapshot = ClozeOfflineQueueSnapshot(cards: libraryCards, outbox: clozeStudy.outbox, at: .now)
         let unavailable = libraryCards.filter { $0.requiresClozeAttempt && !snapshot.isPrepared($0) }
             .reduce(into: Set<String>()) { $0.formUnion(StudyCardIdentity.identifiers(for: $1)) }
-        return records.count { unavailable.isDisjoint(with: [$0.normalizedID, $0.syncID]) }
+        let total = (try? context.fetchCount(descriptor)) ?? 0
+        guard !unavailable.isEmpty else { return total }
+        let identifiers = Array(unavailable)
+        let unavailableDescriptor = FetchDescriptor<LocalCardRecord>(predicate: #Predicate {
+            $0.userID == userID && $0.mediaPreparedAt != nil
+                && (identifiers.contains($0.normalizedID) || identifiers.contains($0.syncID))
+        })
+        return max(0, total - ((try? context.fetchCount(unavailableDescriptor)) ?? 0))
     }
 
     func refreshKnownKanji() async throws {
@@ -1112,13 +1118,17 @@ final class StudyStore {
     func markPrepared(cards: [StudyCard], clearingOtherRecords: Bool = false) {
         guard let userID = activeUserID else { return }
         let cachedKeys = mediaCache.cachedKeys(for: cards.flatMap(\.mediaURLs))
-        try? localCardRepository.updateMediaPreparedState(
-            for: cards,
-            userID: userID,
-            cachedKeys: cachedKeys,
-            clearingOtherRecords: clearingOtherRecords
-        )
-        try? updateClozePreparedState(cards, userID: userID)
+        do {
+            try localCardRepository.updateMediaPreparedState(
+                for: cards,
+                userID: userID,
+                cachedKeys: cachedKeys,
+                clearingOtherRecords: clearingOtherRecords
+            )
+            try updateClozePreparedState(cards, userID: userID)
+        } catch {
+            storageWriteErrorMessage = error.localizedDescription
+        }
     }
 
     private func acknowledgedCard(

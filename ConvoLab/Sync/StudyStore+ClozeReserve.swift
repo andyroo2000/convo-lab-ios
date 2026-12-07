@@ -1,9 +1,16 @@
 import Foundation
 import SwiftData
 
+struct ClozeReservePreparationError: LocalizedError {
+    let message: String
+    var errorDescription: String? { "Some rotating cards could not be prepared offline: \(message)" }
+}
+
 extension StudyStore {
     func prepareClozeReserve(_ cards: [StudyCard], userID: Int, generation: Int, preparesMedia: Bool) async throws {
-        let grouped = Dictionary(grouping: cards.filter { $0.clozeTargetId != nil }, by: { $0.clozeTargetId! })
+        let targets = cards.compactMap { card in card.clozeTargetId.map { ($0, card) } }
+        let grouped = Dictionary(grouping: targets, by: { $0.0 }).mapValues { $0.map { $0.1 } }
+        clozeOfflinePreparationErrors = clozeOfflinePreparationErrors.filter { grouped[$0.key] != nil }
         for target in grouped.keys.sorted() {
             do {
                 try await prepareClozeFamily(target, cards: grouped[target] ?? [], userID: userID, generation: generation, preparesMedia: preparesMedia)
@@ -12,7 +19,6 @@ extension StudyStore {
                 guard isCurrentActivation(userID, generation: generation), !Task.isCancelled else { throw CancellationError() }
                 if error is CancellationError { throw error }
                 clozeOfflinePreparationErrors[target] = error.localizedDescription
-                markOutboxRetryNeeded(for: error)
             }
         }
     }

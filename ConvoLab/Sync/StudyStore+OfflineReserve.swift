@@ -41,6 +41,8 @@ extension StudyStore {
         guard isCurrentActivation(userID, generation: activationGeneration) else { return }
         offlineReserveMetadata = reserve.metadata
         cardCatalogSnapshotCache?.saveOfflineReserveMetadata(reserve.metadata, userID: userID)
+        loadLibraryCards(userID: userID)
+        scheduleNextOfflineActivation()
         try await prepareClozeReserve(cards + reserve.cards, userID: userID, generation: activationGeneration, preparesMedia: preparesMedia)
         guard isCurrentActivation(userID, generation: activationGeneration) else { return }
         loadLibraryCards(userID: userID)
@@ -56,6 +58,9 @@ extension StudyStore {
             cards: cards + reserve.cards + persistedActiveCards,
             clearingOtherRecords: clearingOtherRecords
         )
+        if let failure = clozeOfflinePreparationErrors.values.sorted().first {
+            throw ClozeReservePreparationError(message: failure)
+        }
     }
 
     private func reconcileOmittedOfflineCards(

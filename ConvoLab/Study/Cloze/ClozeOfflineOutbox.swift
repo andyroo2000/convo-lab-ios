@@ -6,6 +6,7 @@ final class ClozeOfflineOutbox {
     private let api: APIClient
     private let storageRoot: URL
     private var storage: ClozeLocalStorage?
+    @ObservationIgnored private var cachedLeases: [String: ClozePreparedLease] = [:]
     private var generation = 0
     private var flushTask: Task<Void, Error>?
     private(set) var state = ClozeLocalSnapshot()
@@ -31,6 +32,7 @@ final class ClozeOfflineOutbox {
         flushTask?.cancel()
         flushTask = nil
         storage = nil
+        cachedLeases = [:]
         state = ClozeLocalSnapshot()
         activeUserID = nil
     }
@@ -62,6 +64,9 @@ final class ClozeOfflineOutbox {
                 retained.contains(String($0.key.prefix(while: { $0 != ":" })))
             }
         }
+        cachedLeases[lease.id] = lease
+        let retained = ClozeLocalRetention.referencedLeases(state)
+        cachedLeases = cachedLeases.filter { retained.contains($0.key) }
         // Pending attempts retain their original lease even after a target is refreshed.
         try? storage.bundles.prune(keeping: ClozeLocalRetention.referencedLeases(state))
     }
@@ -78,7 +83,10 @@ final class ClozeOfflineOutbox {
 
     func lease(_ leaseID: String) throws -> ClozePreparedLease {
         guard let storage else { throw CancellationError() }
-        return try storage.bundles.load(leaseID)
+        if let cached = cachedLeases[leaseID] { return cached }
+        let loaded = try storage.bundles.load(leaseID)
+        cachedLeases[leaseID] = loaded
+        return loaded
     }
 
     func recoverAccount(userID: Int) throws -> URL? {
