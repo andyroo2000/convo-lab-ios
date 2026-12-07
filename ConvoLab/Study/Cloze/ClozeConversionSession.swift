@@ -122,12 +122,15 @@ final class ClozeConversionSession {
             if case let .rejected(status, _) = error, [409, 422].contains(status) {
                 let current = try await repository.preview(saved)
                 try ensureActive()
-                if current.appliedAt == nil {
-                    var rejected = saved
-                    rejected.rejected = true
-                    try storage.save(rejected)
-                    pending = rejected
+                if current.appliedAt != nil {
+                    let target = try await repository.appliedTarget(saved.definition.targetId)
+                    try ensureActive()
+                    if let target { return target }
                 }
+                var rejected = saved
+                rejected.rejected = true
+                try storage.save(rejected)
+                pending = rejected
             }
             throw error
         }

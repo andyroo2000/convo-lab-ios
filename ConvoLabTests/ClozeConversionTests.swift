@@ -114,6 +114,48 @@ final class ClozeConversionTests: XCTestCase {
         XCTAssertNil(fixture.session.completedTargetID)
         XCTAssertNotNil(try fixture.session.storage.load().first?.receipt)
         XCTAssertFalse(fixture.session.pending?.rejected ?? true)
+        let receipt = fixture.session.pending?.receipt
+        await fixture.session.retry()
+        XCTAssertEqual(fixture.session.pending?.receipt, receipt)
+        XCTAssertNil(fixture.session.completedTargetID)
+    }
+
+    @MainActor
+    func testConflictForAppliedPlanRecoversCanonicalTarget() async throws {
+        try await verifyAppliedConflict(deleted: false)
+    }
+
+    @MainActor
+    func testDeletedConvertedTargetAllowsDiscardingTheCompletedRequest() async throws {
+        try await verifyAppliedConflict(deleted: true)
+    }
+
+    @MainActor
+    private func verifyAppliedConflict(deleted: Bool) async throws {
+        let fixture = try ClozeConversionFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.review.root) }
+        let pending = try await fixture.preview()
+        let plan = try fixture.planData(pending, applied: true)
+        var target = try XCTUnwrap(JSONSerialization.jsonObject(with: StorageCodec.encoder.encode(fixture.review.lease.snapshot.target)) as? [String: Any])
+        target["id"] = pending.definition.targetId
+        let targets = try JSONSerialization.data(withJSONObject: ["targets": deleted ? [] : [target]])
+        MockURLProtocol.handler = { request in
+            if request.httpMethod == "POST" {
+                return ClozeConversionFixture.response(request, status: 409, data: Data("{\"message\":\"Conversion conflict\"}".utf8))
+            }
+            if request.httpMethod == "PUT" { return ClozeConversionFixture.response(request, data: plan) }
+            if request.url?.path == "/api/study/cloze-pilot" { return ClozeConversionFixture.response(request, data: targets) }
+            throw URLError(.notConnectedToInternet)
+        }
+        await fixture.session.apply()
+        XCTAssertEqual(fixture.session.pending?.rejected, deleted)
+        XCTAssertNil(fixture.session.completedTargetID)
+        if deleted {
+            await fixture.session.reset()
+            XCTAssertNil(fixture.session.pending)
+        } else {
+            XCTAssertNotNil(try fixture.session.storage.load().first?.receipt)
+        }
     }
 
     @MainActor

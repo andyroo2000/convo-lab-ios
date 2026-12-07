@@ -53,7 +53,7 @@ struct ClozeConversionView: View {
     private func pendingContent(_ session: ClozeConversionSession, pending: ClozePendingConversion) -> some View {
         if let plan = session.plan {
             ClozeConversionPreview(session: session, plan: plan, player: player)
-        } else {
+        } else if !pending.rejected {
             Section {
                 Text("Your conversion request is saved. Retry to confirm its result.")
                 Button("Retry saved conversion") { Task { await session.retry() } }

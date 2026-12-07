@@ -27,4 +27,9 @@ struct ClozeConversionRepository {
     }
 
     private func path(_ id: String) -> String { "/api/study/cloze-conversions/\(id)" }
+
+    func appliedTarget(_ id: String) async throws -> ClozeTarget? {
+        let response: ClozeTargetsResponse = try await api.request("/api/study/cloze-pilot", authorizationToken: token)
+        return response.targets.first { $0.id == id }
+    }
 }
