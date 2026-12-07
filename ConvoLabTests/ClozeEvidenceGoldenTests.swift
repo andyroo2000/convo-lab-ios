@@ -38,7 +38,7 @@ final class ClozeEvidenceGoldenTests: XCTestCase {
     @MainActor
     func testCanonicalEvidenceFixtureIdentity() throws {
         let hash = SHA256.hash(data: try fixtureData()).map { String(format: "%02x", $0) }.joined()
-        XCTAssertEqual(hash, "3fe9d5ea4843bbcc083db3a5d3611ba96a8cd7dc5fca102c961511f487bd2723")
+        XCTAssertEqual(hash, "f732baeba037d6652a8184cd40bef424ccd2c179216367645630f5a4606f291e")
     }
 
     @MainActor

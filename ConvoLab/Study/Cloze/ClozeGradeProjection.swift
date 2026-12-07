@@ -9,7 +9,8 @@ struct ClozeGradeProjection {
                       production: Bool, usableContexts: Int, sameDayRelearning: Bool) throws -> Self {
         guard let reviewedAt = event.reviewedAt, event.revealedAt != nil,
               let value = event.rating, let rating = ReviewRating(rawValue: value) else { throw ClozeProjectionError.invalidEvent }
-        guard event.kind == .review else { return Self(card: card, productionRun: run, capped: false) }
+        guard event.kind.changesSchedule else { return Self(card: card, productionRun: run, capped: false) }
+        if event.kind == .lesson, card.state.queueState != "new" { throw ClozeProjectionError.invalidEvent }
         var updatedRun = run
         if production { updatedRun.accept(event, sameDayRelearning: sameDayRelearning) }
         let scheduled = try card.applyingReview(rating, at: reviewedAt)

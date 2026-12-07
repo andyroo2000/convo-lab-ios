@@ -321,6 +321,29 @@
         "diverse": true,
         "ready": true
       }
+    },
+    {
+      "name": "initial teaching ignored",
+      "events": [
+        {
+          "contextId": "a",
+          "rating": "good",
+          "sameDayRelearning": false,
+          "kind": "lesson",
+          "shownAt": "2026-12-01T12:00:00.000Z",
+          "reviewedAt": "2026-12-01T12:00:00.000Z",
+          "timeZone": "UTC"
+        }
+      ],
+      "expected": {
+        "dayCount": 0,
+        "contextIds": [],
+        "firstReviewedAt": null,
+        "lastReviewedAt": null,
+        "lastStudyDay": null,
+        "diverse": false,
+        "ready": false
+      }
     }
   ]
 }
