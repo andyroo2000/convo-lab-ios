@@ -33,6 +33,9 @@ struct ClozeContextChange: nonisolated Codable, Equatable, Sendable {
     var sameSenseConfirmed: Bool?
     var audioMatchesConfirmed: Bool?
     var previewId: String?
+    var retireSource: Bool?
+    var retireSameSenseConfirmed: Bool?
+    var expectedPolicyVersion: Int?
 }
 
 struct ClozeContextResponse: nonisolated Decodable, Sendable {
