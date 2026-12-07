@@ -6,6 +6,7 @@ final class ClozeReviewSession {
     private(set) var prompt: ClozeFrozenPrompt?
     private(set) var busy = false
     private(set) var completed = false
+    private(set) var completionMessage = "Review saved"
     var error: String?
     private var generation = 0
     private var accountGeneration: Int?
@@ -18,6 +19,7 @@ final class ClozeReviewSession {
         guard !busy else { return }
         busy = true
         completed = false
+        completionMessage = "Review saved"
         error = nil
         lessonQuiz = lesson && !teaching
         quizAnswerVisible = false
@@ -68,6 +70,14 @@ final class ClozeReviewSession {
     func close(store: StudyStore) throws {
         let frozen = try currentPrompt(store: store)
         try store.closeClozePrompt(targetID: frozen.targetID)
+        stop()
+    }
+
+    func report(store: StudyStore) throws {
+        let frozen = try currentPrompt(store: store)
+        try store.reportClozeContext(targetID: frozen.targetID)
+        completionMessage = "Example reported"
+        completed = true
         stop()
     }
 

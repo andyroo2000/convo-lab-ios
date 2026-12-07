@@ -38,11 +38,10 @@ extension StudyStore {
     }
 
     func flushClozeReviews() async throws {
-        guard !clozeStudy.outbox.state.pending.isEmpty || !clozeStudy.outbox.state.playbacks.isEmpty else { return }
+        guard !clozeStudy.outbox.pendingTargetIDs.isEmpty else { return }
         guard let userID = activeUserID else { throw CancellationError() }
         let generation = accountActivationGeneration
-        let targets = Set(clozeStudy.outbox.state.pending.map(\.targetID))
-            .union(clozeStudy.outbox.state.playbacks.map(\.targetID))
+        let targets = clozeStudy.outbox.pendingTargetIDs
         try await clozeStudy.outbox.flush { outcome in
             try await self.reconcileClozeOutcome(outcome, userID: userID, generation: generation)
         }
@@ -97,6 +96,13 @@ extension StudyStore {
 
     func closeClozePrompt(targetID: String) throws {
         try clozeStudy.outbox.abandon(targetID: targetID)
+        clozeSkippedTargetIDs.insert(targetID)
+        cards.removeAll { $0.clozeTargetId == targetID }
+    }
+
+    func reportClozeContext(targetID: String) throws {
+        try requirePersistentWrites()
+        try clozeStudy.outbox.report(targetID: targetID)
         clozeSkippedTargetIDs.insert(targetID)
         cards.removeAll { $0.clozeTargetId == targetID }
     }
