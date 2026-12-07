@@ -190,6 +190,8 @@ extension StudyStore {
             masteryLevel: card.masteryLevel,
             variantGroupId: card.variantGroupId,
             variantStatus: card.variantStatus,
+            clozeTargetId: card.clozeTargetId,
+            requiredReviewCapability: card.requiredReviewCapability,
             introductionCohortId: card.introductionCohortId,
             selectionPolicy: card.selectionPolicy,
             priorityUntil: card.priorityUntil,

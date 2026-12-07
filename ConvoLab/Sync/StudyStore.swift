@@ -914,27 +914,7 @@ final class StudyStore {
             )
             if preservingPendingAction {
                 let latestLocalCard = try currentLocalCard(for: acknowledgedCard)
-                acknowledgedCard = StudyCard(
-                    id: acknowledgedCard.id,
-                    syncId: acknowledgedCard.syncId,
-                    noteId: acknowledgedCard.noteId,
-                    revision: acknowledgedCard.revision,
-                    cardType: acknowledgedCard.cardType,
-                    prompt: acknowledgedCard.prompt,
-                    answer: acknowledgedCard.answer,
-                    serverPresentation: acknowledgedCard.serverPresentation,
-                    state: latestLocalCard.state,
-                    answerAudioSource: acknowledgedCard.answerAudioSource,
-                    masteryLevel: latestLocalCard.masteryLevel,
-                    variantGroupId: acknowledgedCard.variantGroupId,
-                    variantStatus: acknowledgedCard.variantStatus,
-                    introductionCohortId: acknowledgedCard.introductionCohortId,
-                    selectionPolicy: acknowledgedCard.selectionPolicy,
-                    priorityUntil: acknowledgedCard.priorityUntil,
-                    introductionAvailableAt: acknowledgedCard.introductionAvailableAt,
-                    createdAt: acknowledgedCard.createdAt,
-                    updatedAt: latestLocalCard.updatedAt
-                )
+                acknowledgedCard = acknowledgedCard.preservingSchedule(from: latestLocalCard)
             }
             try updateExistingLocalCard(
                 acknowledgedCard,
@@ -956,27 +936,7 @@ final class StudyStore {
         )
         if preservingPendingAction {
             let latestLocalCard = try currentLocalCard(for: serverCard)
-            authoritativeContent = StudyCard(
-                id: authoritativeContent.id,
-                syncId: authoritativeContent.syncId,
-                noteId: authoritativeContent.noteId,
-                revision: authoritativeContent.revision,
-                cardType: authoritativeContent.cardType,
-                prompt: authoritativeContent.prompt,
-                answer: authoritativeContent.answer,
-                serverPresentation: authoritativeContent.serverPresentation,
-                state: latestLocalCard.state,
-                answerAudioSource: authoritativeContent.answerAudioSource,
-                masteryLevel: latestLocalCard.masteryLevel,
-                variantGroupId: authoritativeContent.variantGroupId,
-                variantStatus: authoritativeContent.variantStatus,
-                introductionCohortId: authoritativeContent.introductionCohortId,
-                selectionPolicy: authoritativeContent.selectionPolicy,
-                priorityUntil: authoritativeContent.priorityUntil,
-                introductionAvailableAt: authoritativeContent.introductionAvailableAt,
-                createdAt: authoritativeContent.createdAt,
-                updatedAt: latestLocalCard.updatedAt
-            )
+            authoritativeContent = authoritativeContent.preservingSchedule(from: latestLocalCard)
         }
         try updateExistingLocalCard(
             authoritativeContent,
@@ -1002,27 +962,7 @@ final class StudyStore {
                 preservingPendingEdit: preservingPendingEdit
             )
             if acknowledgement.preservingNewerAction {
-                acknowledged = StudyCard(
-                    id: acknowledged.id,
-                    syncId: acknowledged.syncId,
-                    noteId: acknowledged.noteId,
-                    revision: acknowledged.revision,
-                    cardType: acknowledged.cardType,
-                    prompt: acknowledged.prompt,
-                    answer: acknowledged.answer,
-                    serverPresentation: acknowledged.serverPresentation,
-                    state: latestLocalCard.state,
-                    answerAudioSource: acknowledged.answerAudioSource,
-                    masteryLevel: latestLocalCard.masteryLevel,
-                    variantGroupId: acknowledged.variantGroupId,
-                    variantStatus: acknowledged.variantStatus,
-                    introductionCohortId: acknowledged.introductionCohortId,
-                    selectionPolicy: acknowledged.selectionPolicy,
-                    priorityUntil: acknowledged.priorityUntil,
-                    introductionAvailableAt: acknowledged.introductionAvailableAt,
-                    createdAt: acknowledged.createdAt,
-                    updatedAt: latestLocalCard.updatedAt
-                )
+                acknowledged = acknowledged.preservingSchedule(from: latestLocalCard)
             }
             let identifiers = StudyCardIdentity.identifiers(for: latestLocalCard)
             let wasInActiveSession = cards.contains {
