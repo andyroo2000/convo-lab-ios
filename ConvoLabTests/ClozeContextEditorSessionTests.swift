@@ -155,6 +155,24 @@ final class ClozeContextEditorSessionTests: XCTestCase {
     }
 
     @MainActor
+    func testLostPublicationResponseInvalidatesLeaseBeforeSending() async throws {
+        let fixture = try ClozeReviewFixture(client: client())
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        fixture.store.api.setAccessToken("owner")
+        let editor = try ClozeContextEditorSession(store: fixture.store, targetID: "target", root: fixture.root.appending(path: "drafts"))
+        await editor.add()
+        XCTAssertNotEqual(fixture.store.clozeStudy.outbox.state.progress["lease"]?.requiresRefresh, true)
+        MockURLProtocol.handler = { _ in throw URLError(.networkConnectionLost) }
+        await editor.change(.publish)
+        XCTAssertEqual(fixture.store.clozeStudy.outbox.state.progress["lease"]?.requiresRefresh, true)
+        XCTAssertEqual(editor.selected?.pendingChange?.action, .publish)
+        XCTAssertNotNil(editor.error)
+        fixture.store.clozeStudy.outbox.deactivate()
+        try fixture.store.clozeStudy.outbox.activate(userID: 1)
+        XCTAssertEqual(fixture.store.clozeStudy.outbox.state.progress["lease"]?.requiresRefresh, true)
+    }
+
+    @MainActor
     func testAlternativeLinesStayEditableButSavePayloadDropsBlankLines() async throws {
         let fixture = try ClozeReviewFixture(client: client())
         defer { try? FileManager.default.removeItem(at: fixture.root) }

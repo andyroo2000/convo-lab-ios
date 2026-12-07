@@ -28,13 +28,14 @@ extension ClozeContextEditorSession {
         input.content?.acceptedAnswers = alternatives
         draft.pendingChange = input
         try persist(draft)
-        let context = try await repository.change(targetID: targetID, contextID: draft.context.id, input: input)
-        try ensureActive()
+        // The server may apply a publication even if its response is lost.
         if [.publish, .disable, .remove, .enable].contains(input.action) {
             try store.clozeStudy.outbox.update { snapshot in
                 if let id = snapshot.leaseIDs[targetID] { snapshot.progress[id]?.requiresRefresh = true }
             }
         }
+        let context = try await repository.change(targetID: targetID, contextID: draft.context.id, input: input)
+        try ensureActive()
         try adopt(context)
     }
 

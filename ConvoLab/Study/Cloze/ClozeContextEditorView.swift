@@ -55,6 +55,7 @@ struct ClozeContextEditorView: View {
                 Button("Example \(index + 1)\(context.disabledAt == nil ? "" : " · inactive")") {
                     Task { session.stopPreview(player: player); await session.select(context) }
                 }
+                .accessibilityAddTraits(session.selectedID == context.id ? .isSelected : [])
             }
             Button("Add context", systemImage: "plus") { Task { session.stopPreview(player: player); await session.add() } }
         }.disabled(session.busy)
