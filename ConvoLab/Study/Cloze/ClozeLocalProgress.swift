@@ -11,6 +11,7 @@ struct ClozeLocalProgress: nonisolated Codable, Sendable {
     var productionRun: ClozeProductionRun
     var exposures: [String: ClozePreparedSnapshot.Exposure]
     var lastReviews: [String: LastReview]
+    var policy: ClozePolicyProgress? = nil
     var requiresRefresh: Bool? = nil
     var introductions: [String: Date] = [:]
 
@@ -20,6 +21,7 @@ struct ClozeLocalProgress: nonisolated Codable, Sendable {
         cards = Dictionary(uniqueKeysWithValues: lease.snapshot.cards.map { ($0.id, $0.card) })
         rotation = lease.snapshot.rotation
         productionRun = try ClozeProductionRun.from(lease.snapshot.target.evidence)
+        policy = try ClozePolicyProgress.from(lease.snapshot)
         exposures = Dictionary(uniqueKeysWithValues: lease.snapshot.exposures.map { ($0.cardId, $0) })
         lastReviews = [:]
         for prepared in lease.snapshot.cards {

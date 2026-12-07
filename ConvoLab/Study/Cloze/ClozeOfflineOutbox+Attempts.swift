@@ -32,7 +32,8 @@ extension ClozeOfflineOutbox {
             contextId: selection.context?.id, contextRevision: selection.context?.revision,
             kind: kind, shownAt: date, timeZone: prepared.snapshot.target.timeZone)
         let prompt = ClozeFrozenPrompt(targetID: targetID, leaseID: leaseID, card: selection.card, event: event,
-            rotationAfterGrade: selection.rotationAfterGrade, sameDayRelearning: selection.repeating)
+            rotationAfterGrade: selection.rotationAfterGrade, sameDayRelearning: selection.repeating,
+            previousFamilyExposedAt: progress.exposures.values.map(\.exposedAt).max())
         progress.expose(event, at: date, target: prepared.snapshot.target)
         try update {
             $0.progress[leaseID] = progress
@@ -70,6 +71,9 @@ extension ClozeOfflineOutbox {
         if !practice {
             progress.cards[event.cardId] = projection.card
             progress.productionRun = projection.productionRun
+            progress.policy?.accept(event, role: ClozePolicyProjection.role(event.cardId, snapshot: prepared.snapshot),
+                productionRun: projection.productionRun, usableContexts: prepared.snapshot.contexts.count,
+                sameDayRelearning: prompt.sameDayRelearning == true, previousExposure: prompt.previousFamilyExposedAt)
             progress.rotation = prompt.rotationAfterGrade ?? progress.rotation
             progress.lastReviews[event.cardId] = .init(at: date, contextID: event.contextId)
         }

@@ -27,11 +27,17 @@ struct ClozePreparedLease: nonisolated Codable, Identifiable, Sendable {
 }
 
 struct ClozePreparedSnapshot: nonisolated Codable, Sendable {
+    struct PolicyProjection: nonisolated Codable, Sendable {
+        let version: Int
+        let productionActive: Bool
+        let activatedAt: Date?
+    }
     struct PreparedCard: nonisolated Codable, Sendable {
         let id: String
         var card: StudyCard
         let schedule: JSONValue
         let contentRevision: Int
+        var availableWithoutPolicyAt: Date? = nil
     }
     struct Context: nonisolated Codable, Identifiable, Sendable {
         struct Bundle: nonisolated Codable, Sendable {
@@ -61,6 +67,7 @@ struct ClozePreparedSnapshot: nonisolated Codable, Sendable {
     var cards: [PreparedCard]
     let contexts: [Context]
     let exposures: [Exposure]
+    var policyProjection: PolicyProjection? = nil
 }
 
 struct ClozeOfflineEvent: nonisolated Codable, Identifiable, Equatable, Sendable {
