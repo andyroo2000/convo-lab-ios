@@ -41,8 +41,38 @@ final class ClozeOfflineOutbox {
         var next = state
         try edit(&next)
         try ClozePendingIdentity.validate(next.pending, replacing: state.pending)
+        ClozeLocalRetention.trimOutcomes(&next)
         try storage.save(next)
         state = next
+    }
+
+    func cache(_ lease: ClozePreparedLease) throws {
+        guard let storage else { throw CancellationError() }
+        try storage.bundles.store(lease)
+        try update { $0.leaseIDs[lease.snapshot.target.id] = lease.id }
+        // Pending attempts retain their original lease even after a target is refreshed.
+        try? storage.bundles.prune(keeping: ClozeLocalRetention.referencedLeases(state))
+    }
+
+    func lease(_ leaseID: String) throws -> ClozePreparedLease {
+        guard let storage else { throw CancellationError() }
+        return try storage.bundles.load(leaseID)
+    }
+
+    func recoverAccount(userID: Int) throws -> URL? {
+        let candidate = ClozeLocalStorage(userID: userID, root: storageRoot)
+        let preserved = try candidate.preserveForRecovery()
+        // A failed move leaves the current account and its durable state usable.
+        if activeUserID == userID {
+            deactivate()
+            try activate(userID: userID)
+        }
+        return preserved
+    }
+
+    func removeAccount(userID: Int) throws {
+        if activeUserID == userID { deactivate() }
+        try ClozeLocalStorage(userID: userID, root: storageRoot).remove()
     }
 
     func retryRejected(attemptID: String) throws {
@@ -77,6 +107,7 @@ final class ClozeOfflineOutbox {
             try ensureActive(userID, generation: operationGeneration)
             try update {
                 $0.outcomes[outcome.attemptId] = outcome
+                $0.outcomeRecordedAt[outcome.attemptId] = .now
                 $0.pending.removeAll { $0.id == pending.id }
             }
         }

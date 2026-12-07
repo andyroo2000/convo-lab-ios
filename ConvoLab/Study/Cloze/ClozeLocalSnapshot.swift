@@ -1,0 +1,29 @@
+import Foundation
+
+struct ClozeLocalSnapshot: nonisolated Codable, Sendable {
+    var leaseIDs: [String: String] = [:]
+    var preparing: [String: String] = [:]
+    var prompts: [String: ClozeFrozenPrompt] = [:]
+    var pending: [ClozePendingUpload] = []
+    var outcomes: [String: ClozeOfflineOutcome] = [:]
+    var outcomeRecordedAt: [String: Date] = [:]
+    var legacyLeases: [String: ClozePreparedLease] = [:]
+
+    init() {}
+
+    enum CodingKeys: String, CodingKey {
+        case leaseIDs, preparing, prompts, pending, outcomes, outcomeRecordedAt
+        case legacyLeases = "leases"
+    }
+
+    nonisolated init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        leaseIDs = try fields.decodeIfPresent([String: String].self, forKey: .leaseIDs) ?? [:]
+        preparing = try fields.decode([String: String].self, forKey: .preparing)
+        prompts = try fields.decode([String: ClozeFrozenPrompt].self, forKey: .prompts)
+        pending = try fields.decode([ClozePendingUpload].self, forKey: .pending)
+        outcomes = try fields.decode([String: ClozeOfflineOutcome].self, forKey: .outcomes)
+        outcomeRecordedAt = try fields.decodeIfPresent([String: Date].self, forKey: .outcomeRecordedAt) ?? [:]
+        legacyLeases = try fields.decodeIfPresent([String: ClozePreparedLease].self, forKey: .legacyLeases) ?? [:]
+    }
+}
