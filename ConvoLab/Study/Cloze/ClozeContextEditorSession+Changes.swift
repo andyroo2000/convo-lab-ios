@@ -1,0 +1,60 @@
+import Foundation
+
+extension ClozeContextEditorSession {
+    func change(_ action: ClozeContextChange.Action) async {
+        await perform {
+            guard let draft = selected, draft.generation == nil else { return }
+            let input = draft.pendingChange ?? ClozeContextChange(action: action, expectedVersion: draft.context.editorVersion,
+                content: action == .save ? draft.content : nil)
+            try await send(input)
+        }
+    }
+
+    func copy(_ source: StudyCard, audioMatches: Bool) async {
+        await perform {
+            guard let draft = selected, draft.pendingChange == nil, draft.generation == nil else { return }
+            try await send(.init(action: .copy, expectedVersion: draft.context.editorVersion,
+                sourceCardId: source.reviewCardID, sourceRevision: source.revision ?? 0,
+                sameSenseConfirmed: true, audioMatchesConfirmed: audioMatches))
+        }
+    }
+
+    func send(_ input: ClozeContextChange) async throws {
+        guard var draft = selected else { return }
+        draft.pendingChange = input
+        try persist(draft)
+        let context = try await repository.change(targetID: targetID, contextID: draft.context.id, input: input)
+        try ensureActive()
+        if [.publish, .disable, .remove, .enable].contains(input.action) {
+            try store.clozeStudy.outbox.update { snapshot in
+                if let id = snapshot.leaseIDs[targetID] { snapshot.progress[id]?.requiresRefresh = true }
+            }
+        }
+        try adopt(context)
+    }
+
+    func adopt(_ context: ClozeEditableContext, generation: ClozeGenerationInput? = nil) throws {
+        try persist(.init(context: context, content: context.draft ?? context.published ?? .init(), generation: generation))
+        if let workspace {
+            self.workspace = .init(target: workspace.target, contexts: workspace.contexts.filter { $0.id != context.id } + [context])
+        }
+    }
+
+    /// Explicit user recovery: only this action replaces unsaved text with the server version.
+    func reloadSelected() async {
+        await perform {
+            let result = try await repository.workspace(targetID: targetID)
+            try ensureActive()
+            guard let id = selectedID else { return }
+            if let context = result.contexts.first(where: { $0.id == id }) {
+                try adopt(context)
+            } else if var draft = selected, draft.context.editorVersion == 0 {
+                draft.pendingChange = nil
+                draft.generation = nil
+                try persist(draft)
+            } else { throw APIClientError.invalidResponse }
+            workspace = result
+            generationStatus = nil
+        }
+    }
+}

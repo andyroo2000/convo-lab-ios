@@ -248,7 +248,15 @@ struct CardEditorView: View {
                     }
 
                     if let card {
-                        StudyLearningPathEditorSection(store: store, card: card)
+                        if let targetID = card.clozeTargetId {
+                            Section("Rotating cloze") {
+                                NavigationLink("Manage contexts") {
+                                    ClozeContextEditorView(store: store, player: player, targetID: targetID)
+                                }
+                            }
+                        } else {
+                            StudyLearningPathEditorSection(store: store, card: card)
+                        }
                     }
                 }
                 .disabled(isDraftCommitPending)
