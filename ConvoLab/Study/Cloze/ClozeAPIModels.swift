@@ -76,6 +76,27 @@ struct ClozeOfflineEvent: nonisolated Codable, Identifiable, Equatable, Sendable
     var reviewedAt: Date?
     var rating: String?
     let timeZone: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, attemptId, cardId, contextId, contextRevision, kind, shownAt, revealedAt, reviewedAt, rating, timeZone
+    }
+
+    nonisolated func encode(to encoder: any Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(id, forKey: .id)
+        try fields.encode(attemptId, forKey: .attemptId)
+        try fields.encode(cardId, forKey: .cardId)
+        try fields.encodeIfPresent(contextId, forKey: .contextId)
+        try fields.encodeIfPresent(contextRevision, forKey: .contextRevision)
+        try fields.encode(kind, forKey: .kind)
+        // APIClient's generic encoder uses whole seconds. Event identity requires milliseconds.
+        try fields.encode(ISO8601Milliseconds.string(from: shownAt), forKey: .shownAt)
+        try fields.encodeIfPresent(revealedAt.map(ISO8601Milliseconds.string), forKey: .revealedAt)
+        try fields.encodeIfPresent(reviewedAt.map(ISO8601Milliseconds.string), forKey: .reviewedAt)
+        try fields.encodeIfPresent(rating, forKey: .rating)
+        try fields.encode(timeZone, forKey: .timeZone)
+    }
+
 }
 
 struct ClozePendingUpload: nonisolated Codable, Identifiable, Sendable {

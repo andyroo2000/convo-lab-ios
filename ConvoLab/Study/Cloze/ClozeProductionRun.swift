@@ -21,6 +21,7 @@ struct ClozeProductionRun: nonisolated Codable, Equatable, Sendable {
 
     mutating func accept(_ event: ClozeOfflineEvent, sameDayRelearning: Bool) {
         guard event.kind == .review, let rating = event.rating, let reviewedAt = event.reviewedAt else { return }
+        // Backend lapses reset the run even during same-day relearning.
         if rating == "again" {
             self = Self()
             return
@@ -37,10 +38,11 @@ struct ClozeProductionRun: nonisolated Codable, Equatable, Sendable {
 }
 
 enum ClozeProjectionError: LocalizedError {
-    case missingEvidence, unavailable, invalidEvent
+    case missingEvidence, unavailable, invalidEvent, pendingReviews
 
     var errorDescription: String? {
         switch self {
+        case .pendingReviews: "Sync pending reviews before refreshing this word."
         case .missingEvidence: "Connect to refresh this word’s study history."
         case .unavailable: "This card is not ready for an offline review."
         case .invalidEvent: "This review could not be recorded. Keep it open and try again."

@@ -47,7 +47,7 @@ struct ClozeLocalProgress: nonisolated Codable, Sendable {
 
     mutating func expose(_ event: ClozeOfflineEvent, at date: Date, target: ClozeTarget) {
         let hours: Int
-        if case let .number(value) = target.policy["separationHours"] { hours = Int(value) } else { hours = 24 }
+        if case let .number(value) = target.policy["separationHours"] { hours = min(168, max(24, Int(exactly: value) ?? 24)) } else { hours = 24 }
         let until = ClozeStudyClock.separatedUntil(date, timeZone: event.timeZone, hours: hours)
         let previous = exposures[event.cardId]
         let preview = event.kind != .review

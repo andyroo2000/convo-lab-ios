@@ -74,6 +74,56 @@ final class ClozeAttemptProjectionTests: XCTestCase {
     }
 
     @MainActor
+    func testBundleRefreshCannotBypassAnUnuploadedGrade() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let box = ClozeOfflineOutbox(api: APIClient(baseURL: URL(string: "https://example.test")!), root: root)
+        try box.activate(userID: 1)
+        let lease = try fixture()
+        try box.cache(lease)
+        let at = lease.issuedAt.addingTimeInterval(1)
+        _ = try box.begin(targetID: "target", cardID: "card", at: at)
+        _ = try box.reveal(targetID: "target", at: at)
+        _ = try box.grade(targetID: "target", rating: .good, at: at)
+        let refreshed = ClozePreparedLease(id: "new-lease", issuedAt: lease.issuedAt, expiresAt: lease.expiresAt, snapshot: lease.snapshot)
+        XCTAssertThrowsError(try box.cache(refreshed))
+        XCTAssertEqual(box.state.leaseIDs["target"], "lease")
+        XCTAssertEqual(box.state.progress["lease"]?.rotation.remainingContextIds, ["b"])
+        XCTAssertEqual(box.state.pending.count, 3)
+    }
+
+    @MainActor
+    func testExpiredPromptCanBeAbandonedWithoutLosingUploads() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let box = ClozeOfflineOutbox(api: APIClient(baseURL: URL(string: "https://example.test")!), root: root)
+        try box.activate(userID: 1)
+        let lease = try fixture()
+        try box.cache(lease)
+        let at = lease.issuedAt.addingTimeInterval(1)
+        let prompt = try box.begin(targetID: "target", cardID: "card", at: at)
+        XCTAssertThrowsError(try box.reveal(targetID: "target", at: lease.expiresAt.addingTimeInterval(1)))
+        try box.abandon(targetID: "target")
+        XCTAssertNil(box.state.prompts["target"])
+        XCTAssertEqual(box.state.pending.first?.event, prompt.event)
+        XCTAssertEqual(box.state.progress["lease"]?.rotation.remainingContextIds, ["a", "b"])
+    }
+
+    @MainActor
+    func testWireEncodingPreservesMillisecondsEvenWithGenericAPIEncoder() throws {
+        let at = Date(timeIntervalSince1970: 1000.123)
+        let event = ClozeOfflineEvent(id: "id", attemptId: "attempt", cardId: "card", contextId: nil,
+            contextRevision: nil, kind: .review, shownAt: at, revealedAt: at, reviewedAt: at, rating: "good", timeZone: "UTC")
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let encoded = try encoder.encode(event)
+        let decoded = try StorageCodec.decoder.decode(ClozeOfflineEvent.self, from: encoded)
+        XCTAssertEqual(decoded.shownAt.timeIntervalSince1970, 1000.123, accuracy: 0.0001)
+        XCTAssertEqual(decoded.revealedAt, decoded.shownAt)
+        XCTAssertEqual(decoded.reviewedAt, decoded.shownAt)
+    }
+
+    @MainActor
     private func fixture(new: Bool = false) throws -> ClozePreparedLease {
         let at = Date(timeIntervalSince1970: 1796644800)
         let card = StudyCard(id: "card", noteId: nil, cardType: "cloze", prompt: .object([:]), answer: .object([:]),

@@ -48,6 +48,10 @@ final class ClozeOfflineOutbox {
 
     func cache(_ lease: ClozePreparedLease) throws {
         guard let storage else { throw CancellationError() }
+        let targetID = lease.snapshot.target.id
+        if state.leaseIDs[targetID] != lease.id && hasUnfinishedWork(targetID: targetID) {
+            throw ClozeProjectionError.pendingReviews
+        }
         try storage.bundles.store(lease)
         try update {
             $0.leaseIDs[lease.snapshot.target.id] = lease.id
@@ -56,6 +60,15 @@ final class ClozeOfflineOutbox {
         }
         // Pending attempts retain their original lease even after a target is refreshed.
         try? storage.bundles.prune(keeping: ClozeLocalRetention.referencedLeases(state))
+    }
+
+    func hasUnfinishedWork(targetID: String) -> Bool {
+        state.prompts[targetID] != nil || state.pending.contains { $0.targetID == targetID }
+    }
+
+    /// Dismiss an expired or unwanted display without erasing its exposure receipts.
+    func abandon(targetID: String) throws {
+        try update { $0.prompts.removeValue(forKey: targetID) }
     }
 
     func lease(_ leaseID: String) throws -> ClozePreparedLease {
