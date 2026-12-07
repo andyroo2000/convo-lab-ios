@@ -7,6 +7,7 @@ enum ClozeLocalRetention {
             .union(state.pending.map(\.leaseID))
             .union(state.playbacks.map(\.leaseID))
             .union(state.reports.map(\.leaseID))
+            .union(state.undos.map(\.leaseID))
     }
 
     static func trimOutcomes(_ state: inout ClozeLocalSnapshot) {
@@ -14,6 +15,7 @@ enum ClozeLocalRetention {
             .union(state.prompts.values.map { $0.event.attemptId })
             .union(state.playbacks.map(\.attemptID))
             .union(state.reports.map(\.attemptID))
+            .union(state.undos.map(\.attemptID))
         let dates = state.outcomeRecordedAt
         let recent = Set(state.outcomes.keys.sorted {
             let left = dates[$0] ?? .distantPast

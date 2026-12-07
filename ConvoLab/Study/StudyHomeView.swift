@@ -18,6 +18,7 @@ struct StudyHomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Study").font(StudyTimePaper.type(36, .largeTitle)).accessibilityAddTraits(.isHeader)
+                    ClozeSyncStatusView(store: store)
                     leaf(review: true)
                     leaf(review: false)
                     DailyAudioView(store: dailyAudio, player: drillPlayer, capabilities: store.capabilities.dailyAudio)
