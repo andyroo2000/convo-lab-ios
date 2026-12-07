@@ -1,5 +1,6 @@
 import Foundation
 
+@MainActor
 @Observable
 final class ClozeOfflineOutbox {
     private let api: APIClient
@@ -39,8 +40,17 @@ final class ClozeOfflineOutbox {
         guard let storage, activeUserID != nil else { throw CancellationError() }
         var next = state
         try edit(&next)
+        try ClozePendingIdentity.validate(next.pending, replacing: state.pending)
         try storage.save(next)
         state = next
+    }
+
+    func retryRejected(attemptID: String) throws {
+        try update { next in
+            for index in next.pending.indices where next.pending[index].event.attemptId == attemptID {
+                next.pending[index].rejection = nil
+            }
+        }
     }
 
     func flush(reconcile: @escaping @MainActor (ClozeOfflineOutcome) async throws -> Void) async throws {

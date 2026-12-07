@@ -63,7 +63,7 @@ struct ClozePreparedSnapshot: nonisolated Codable, Sendable {
     let exposures: [Exposure]
 }
 
-struct ClozeOfflineEvent: nonisolated Codable, Identifiable, Sendable {
+struct ClozeOfflineEvent: nonisolated Codable, Identifiable, Equatable, Sendable {
     enum Kind: String, nonisolated Codable, Sendable { case review, practice, preview, audio }
     let id: String
     let attemptId: String
