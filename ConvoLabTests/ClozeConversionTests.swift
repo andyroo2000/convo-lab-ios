@@ -184,6 +184,38 @@ final class ClozeConversionTests: XCTestCase {
     }
 
     @MainActor
+    func testRetryUsesUpdatedCredentialWithoutChangingReceipt() async throws {
+        let fixture = try ClozeConversionFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.review.root) }
+        _ = try await fixture.preview()
+        MockURLProtocol.handler = { _ in throw URLError(.networkConnectionLost) }
+        await fixture.session.apply()
+        let saved = try XCTUnwrap(fixture.session.storage.load().first)
+        fixture.review.store.api.setAccessToken("renewed-owner")
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer renewed-owner")
+            throw URLError(.networkConnectionLost)
+        }
+        await fixture.session.retry()
+        XCTAssertEqual(try fixture.session.storage.load().first, saved)
+    }
+
+    @MainActor
+    func testRecoveryBackupPreservesSubmittedReceiptExactly() async throws {
+        let fixture = try ClozeConversionFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.review.root) }
+        _ = try await fixture.preview()
+        MockURLProtocol.handler = { _ in throw URLError(.networkConnectionLost) }
+        await fixture.session.apply()
+        let storage = fixture.session.storage
+        let original = try Data(contentsOf: storage.file)
+        XCTAssertNotNil(try storage.load().first?.receipt)
+        await fixture.session.recover()
+        let backup = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: storage.root, includingPropertiesForKeys: nil).first)
+        XCTAssertEqual(try Data(contentsOf: backup), original)
+    }
+
+    @MainActor
     func testAccountSwitchCannotSubmitSavedConversion() async throws {
         let fixture = try ClozeConversionFixture()
         defer { try? FileManager.default.removeItem(at: fixture.review.root) }

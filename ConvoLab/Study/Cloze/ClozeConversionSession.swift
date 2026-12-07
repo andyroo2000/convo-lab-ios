@@ -22,11 +22,11 @@ final class ClozeConversionSession {
 
     init(store: StudyStore, root: URL? = nil) throws {
         try store.requirePersistentWrites()
-        guard let ownerID = store.activeUserID, let token = store.api.accessToken else { throw CancellationError() }
+        guard let ownerID = store.activeUserID, store.api.accessToken != nil else { throw CancellationError() }
         self.store = store
         self.ownerID = ownerID
         accountGeneration = store.accountActivationGeneration
-        repository = .init(api: store.api, token: token)
+        repository = .init(api: store.api)
         var storage = ClozeConversionStorage(ownerID: ownerID)
         if let root { storage.root = root }
         self.storage = storage
@@ -127,6 +127,7 @@ final class ClozeConversionSession {
         do { return try await repository.apply(saved) }
         catch let error as APIClientError {
             if case let .rejected(status, _) = error, [409, 422].contains(status) {
+                try ensureActive()
                 let current = try await repository.preview(saved)
                 try ensureActive()
                 if current.appliedAt != nil {
