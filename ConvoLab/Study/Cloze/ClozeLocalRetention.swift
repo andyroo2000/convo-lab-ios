@@ -10,7 +10,13 @@ enum ClozeLocalRetention {
     static func trimOutcomes(_ state: inout ClozeLocalSnapshot) {
         let protected = Set(state.pending.map { $0.event.attemptId })
             .union(state.prompts.values.map { $0.event.attemptId })
-        let recent = Set(state.outcomes.keys.sorted().suffix(100))
+        let dates = state.outcomeRecordedAt
+        let recent = Set(state.outcomes.keys.sorted {
+            let left = dates[$0] ?? .distantPast
+            let right = dates[$1] ?? .distantPast
+            return left == right ? $0 < $1 : left < right
+        }.suffix(100))
         state.outcomes = state.outcomes.filter { protected.contains($0.key) || recent.contains($0.key) }
+        state.outcomeRecordedAt = dates.filter { state.outcomes[$0.key] != nil }
     }
 }

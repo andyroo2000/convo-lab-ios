@@ -51,7 +51,7 @@ final class ClozeOfflineOutbox {
         try storage.bundles.store(lease)
         try update { $0.leaseIDs[lease.snapshot.target.id] = lease.id }
         // Pending attempts retain their original lease even after a target is refreshed.
-        try storage.bundles.prune(keeping: ClozeLocalRetention.referencedLeases(state))
+        try? storage.bundles.prune(keeping: ClozeLocalRetention.referencedLeases(state))
     }
 
     func lease(_ leaseID: String) throws -> ClozePreparedLease {
@@ -60,9 +60,10 @@ final class ClozeOfflineOutbox {
     }
 
     func recoverAccount(userID: Int) throws -> URL? {
-        deactivate()
         let candidate = ClozeLocalStorage(userID: userID, root: storageRoot)
         let preserved = try candidate.preserveForRecovery()
+        // A failed move leaves the current account and its durable state usable.
+        deactivate()
         try activate(userID: userID)
         return preserved
     }
@@ -104,6 +105,7 @@ final class ClozeOfflineOutbox {
             try ensureActive(userID, generation: operationGeneration)
             try update {
                 $0.outcomes[outcome.attemptId] = outcome
+                $0.outcomeRecordedAt[outcome.attemptId] = .now
                 $0.pending.removeAll { $0.id == pending.id }
             }
         }

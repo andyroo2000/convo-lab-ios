@@ -7,14 +7,6 @@ struct ClozeFrozenPrompt: nonisolated Codable, Sendable {
     var event: ClozeOfflineEvent
 }
 
-struct ClozeLocalSnapshot: nonisolated Codable, Sendable {
-    var leaseIDs: [String: String] = [:]
-    var preparing: [String: String] = [:]
-    var prompts: [String: ClozeFrozenPrompt] = [:]
-    var pending: [ClozePendingUpload] = []
-    var outcomes: [String: ClozeOfflineOutcome] = [:]
-}
-
 /// One atomic document commits the frozen display and its exposure together.
 /// A damaged document is an error, never an empty replacement for pending work.
 struct ClozeLocalStorage {
@@ -26,7 +18,16 @@ struct ClozeLocalStorage {
 
     func load() throws -> ClozeLocalSnapshot {
         guard FileManager.default.fileExists(atPath: file.path) else { return ClozeLocalSnapshot() }
-        return try StorageCodec.decoder.decode(ClozeLocalSnapshot.self, from: Data(contentsOf: file))
+        var snapshot = try StorageCodec.decoder.decode(ClozeLocalSnapshot.self, from: Data(contentsOf: file))
+        if !snapshot.legacyLeases.isEmpty {
+            for (targetID, lease) in snapshot.legacyLeases {
+                try bundles.store(lease)
+                snapshot.leaseIDs[targetID] = lease.id
+            }
+            snapshot.legacyLeases = [:]
+            try save(snapshot)
+        }
+        return snapshot
     }
 
     func save(_ snapshot: ClozeLocalSnapshot) throws {

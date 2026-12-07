@@ -50,15 +50,18 @@ final class ClozeBundleCacheTests: XCTestCase {
         for number in 0..<200 {
             let id = String(format: "%04d", number)
             state.outcomes[id] = .init(attemptId: id, status: "graded", reason: nil, invalidatedReviewIds: [])
+            state.outcomeRecordedAt[id] = Date(timeIntervalSince1970: Double(200 - number))
         }
-        let event = ClozeOfflineEvent(id: "receipt", attemptId: "0000", cardId: "card", contextId: nil,
+        let event = ClozeOfflineEvent(id: "receipt", attemptId: "0199", cardId: "card", contextId: nil,
                                      contextRevision: nil, kind: .audio, shownAt: .now, timeZone: "UTC")
         state.pending = [.init(targetID: "target", leaseID: "old-lease", event: event)]
         state.leaseIDs["target"] = "new-lease"
         ClozeLocalRetention.trimOutcomes(&state)
         XCTAssertEqual(state.outcomes.count, 101)
         XCTAssertNotNil(state.outcomes["0000"])
-        XCTAssertNil(state.outcomes["0001"])
+        XCTAssertNotNil(state.outcomes["0001"])
+        XCTAssertNotNil(state.outcomes["0199"])
+        XCTAssertNil(state.outcomes["0198"])
         XCTAssertEqual(ClozeLocalRetention.referencedLeases(state), ["old-lease", "new-lease"])
     }
 
@@ -83,12 +86,56 @@ final class ClozeBundleCacheTests: XCTestCase {
     }
 
     @MainActor
-    private func fixture() -> ClozePreparedLease {
+    func testOutboxRefreshRetainsPendingLeaseAndRecoveryKeepsOriginalData() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let outbox = ClozeOfflineOutbox(api: APIClient(baseURL: URL(string: "https://example.test")!), root: root)
+        try outbox.activate(userID: 1)
+        try outbox.cache(fixture(id: "old"))
+        let event = ClozeOfflineEvent(id: "receipt", attemptId: "attempt", cardId: "card", contextId: nil,
+                                     contextRevision: nil, kind: .audio, shownAt: .now, timeZone: "UTC")
+        try outbox.update { $0.pending = [.init(targetID: "target", leaseID: "old", event: event)] }
+        try outbox.cache(fixture(id: "new"))
+        XCTAssertEqual(try outbox.lease("old").id, "old")
+        XCTAssertEqual(outbox.state.leaseIDs["target"], "new")
+        let preserved = try XCTUnwrap(outbox.recoverAccount(userID: 1))
+        XCTAssertTrue(outbox.state.pending.isEmpty)
+        let prior = try StorageCodec.decoder.decode(ClozeLocalSnapshot.self, from: Data(contentsOf: preserved.appending(path: "session.json")))
+        XCTAssertEqual(prior.pending.first?.id, "receipt")
+    }
+
+    @MainActor
+    func testLegacyEmbeddedBundleMigratesAndDamagedCacheCanBeRepaired() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = ClozeLocalStorage(userID: 1, root: root)
+        var legacy = ClozeLocalSnapshot()
+        legacy.legacyLeases["target"] = fixture()
+        try storage.save(legacy)
+        var original = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: storage.file)) as? [String: Any])
+        original.removeValue(forKey: "leaseIDs")
+        original.removeValue(forKey: "outcomeRecordedAt")
+        try JSONSerialization.data(withJSONObject: original).write(to: storage.file)
+        let migrated = try storage.load()
+        XCTAssertEqual(migrated.leaseIDs["target"], "lease")
+        XCTAssertTrue(migrated.legacyLeases.isEmpty)
+        let damaged = Data("truncated bundle".utf8)
+        try damaged.write(to: storage.bundles.file("lease"))
+        try storage.bundles.store(fixture())
+        XCTAssertEqual(try storage.bundles.load("lease").id, "lease")
+        let backups = try FileManager.default.contentsOfDirectory(at: storage.bundles.directory, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.contains(".damaged-") }
+        XCTAssertEqual(backups.count, 1)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(backups.first)), damaged)
+    }
+
+    @MainActor
+    private func fixture(id: String = "lease") -> ClozePreparedLease {
         let target = ClozeTarget(id: "target", label: "延期", sense: "postpone", timeZone: "UTC",
                                  policy: .null, policyVersion: 1, evidence: .null, cards: [])
         let snapshot = ClozePreparedSnapshot(version: 1, target: target, productionCardId: "card",
                                              rotation: .init(cycle: 1, remainingContextIds: [], lastContextId: nil),
                                              cards: [], contexts: [], exposures: [])
-        return .init(id: "lease", issuedAt: .distantPast, expiresAt: .distantFuture, snapshot: snapshot)
+        return .init(id: id, issuedAt: .distantPast, expiresAt: .distantFuture, snapshot: snapshot)
     }
 }

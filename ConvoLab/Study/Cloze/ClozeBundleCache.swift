@@ -20,8 +20,10 @@ struct ClozeBundleCache {
         let data = try canonicalData(lease)
         let destination = file(lease.id)
         if FileManager.default.fileExists(atPath: destination.path) {
-            guard try Data(contentsOf: destination) == data else { throw CacheError.immutableBundleChanged }
-            return
+            if let previous = try readableBundle(lease.id) {
+                guard try canonicalData(previous) == data else { throw CacheError.immutableBundleChanged }
+                return
+            }
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try data.write(to: destination, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -34,6 +36,16 @@ struct ClozeBundleCache {
             if item.pathExtension == "json", !retained.contains(item.lastPathComponent) {
                 try FileManager.default.removeItem(at: item)
             }
+        }
+    }
+
+    private func readableBundle(_ leaseID: String) throws -> ClozePreparedLease? {
+        do { return try load(leaseID) }
+        catch {
+            let damaged = file(leaseID)
+            let preserved = directory.appending(path: damaged.lastPathComponent + ".damaged-" + UUID().uuidString)
+            try FileManager.default.moveItem(at: damaged, to: preserved)
+            return nil
         }
     }
 
