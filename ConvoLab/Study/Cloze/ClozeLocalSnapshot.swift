@@ -1,6 +1,7 @@
 import Foundation
 
 struct ClozeLocalSnapshot: nonisolated Codable, Sendable {
+    var progress: [String: ClozeLocalProgress] = [:]
     var leaseIDs: [String: String] = [:]
     var preparing: [String: String] = [:]
     var prompts: [String: ClozeFrozenPrompt] = [:]
@@ -12,12 +13,13 @@ struct ClozeLocalSnapshot: nonisolated Codable, Sendable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case leaseIDs, preparing, prompts, pending, outcomes, outcomeRecordedAt
+        case progress, leaseIDs, preparing, prompts, pending, outcomes, outcomeRecordedAt
         case legacyLeases = "leases"
     }
 
     nonisolated init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
+        progress = try fields.decodeIfPresent([String: ClozeLocalProgress].self, forKey: .progress) ?? [:]
         leaseIDs = try fields.decodeIfPresent([String: String].self, forKey: .leaseIDs) ?? [:]
         preparing = try fields.decode([String: String].self, forKey: .preparing)
         prompts = try fields.decode([String: ClozeFrozenPrompt].self, forKey: .prompts)
