@@ -272,7 +272,7 @@ extension StudyStore {
             currentPublishedCards: publishedCards,
             publish: publish,
             reloadAfterCheckpointReset: {
-                self.loadLocalCards(userID: userID)
+                if !self.lessonSessionIsPresented { self.loadLocalCards(userID: userID) }
                 self.loadLibraryCards(userID: userID)
             }
         )

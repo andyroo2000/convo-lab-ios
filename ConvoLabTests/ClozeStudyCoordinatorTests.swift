@@ -46,7 +46,7 @@ final class ClozeStudyCoordinatorTests: XCTestCase {
         MockURLProtocol.handler = { request in
             (HTTPURLResponse(url: request.url!, statusCode: 503, httpVersion: nil, headerFields: nil)!, Data())
         }
-        do { try await coordinator.reserveIntroduction(lease: lease, cardID: "card"); XCTFail("Expected network failure") }
+        do { try await coordinator.reserveIntroduction(lease: lease, cardID: "card", scope: .init(pileID: "quartet")); XCTFail("Expected network failure") }
         catch let APIClientError.rejected(status, _) { XCTAssertEqual(status, 503) }
         let identity = try XCTUnwrap(coordinator.outbox.state.introductionRequests["lease-id:card"])
         XCTAssertEqual(identity, identity.lowercased())
@@ -56,10 +56,12 @@ final class ClozeStudyCoordinatorTests: XCTestCase {
         let expires = ISO8601Milliseconds.string(from: lease.expiresAt)
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.url?.lastPathComponent, identity)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: requestBody(request)) as? [String: Any])
+            XCTAssertEqual(body["scope"] as? [String: String], ["pileId": "quartet"])
             let data = Data("{\"reservation\":{\"id\":\"\(identity)\",\"cardId\":\"card\",\"leaseId\":\"lease-id\",\"reservedAt\":\"\(reserved)\",\"expiresAt\":\"\(expires)\"}}".utf8)
             return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
         }
-        try await restored.reserveIntroduction(lease: lease, cardID: "card")
+        try await restored.reserveIntroduction(lease: lease, cardID: "card", scope: .init(pileID: "quartet"))
         XCTAssertEqual(restored.outbox.state.progress["lease-id"]?.introductions["card"], lease.issuedAt)
         XCTAssertTrue(restored.outbox.state.introductionRequests.isEmpty)
         XCTAssertTrue(restored.outbox.state.pending.isEmpty)

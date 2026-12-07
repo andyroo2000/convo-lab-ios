@@ -1,13 +1,18 @@
 import Foundation
 
 extension StudyStore {
-    func beginClozeReview(card: StudyCard, practice: Bool) async throws -> ClozeFrozenPrompt {
+    var clozeLessonScope: ClozeLessonScope {
+        ClozeLessonScope(pileID: activePileID, cohortID: activeLessonCohortID)
+    }
+
+    func beginClozeReview(card: StudyCard, practice: Bool, lesson: Bool = false) async throws -> ClozeFrozenPrompt {
         try requirePersistentWrites()
         guard let target = card.clozeTargetId else { throw ClozeProjectionError.unavailable }
         let lease = try await clozeStudy.prepare(targetID: target)
         if card.state.queueState == "new", !practice {
-            try await clozeStudy.reserveIntroduction(lease: lease, cardID: card.reviewCardID)
+            try await clozeStudy.reserveIntroduction(lease: lease, cardID: card.reviewCardID, scope: lesson ? clozeLessonScope : nil)
         }
+        if lesson && !practice { return try clozeStudy.outbox.beginLesson(targetID: target, cardID: card.reviewCardID) }
         return try clozeStudy.outbox.begin(targetID: target, cardID: card.reviewCardID, practice: practice)
     }
 
@@ -47,7 +52,7 @@ extension StudyStore {
                 if let lease = snapshot.leaseIDs[target] { snapshot.progress[lease]?.requiresRefresh = true }
             }
         }
-        loadLocalCards(userID: userID)
+        if !lessonSessionIsPresented { loadLocalCards(userID: userID) }
         loadLibraryCards(userID: userID)
         await refreshOverview()
     }
