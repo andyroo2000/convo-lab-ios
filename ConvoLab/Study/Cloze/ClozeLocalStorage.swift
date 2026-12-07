@@ -8,7 +8,7 @@ struct ClozeFrozenPrompt: nonisolated Codable, Sendable {
 }
 
 struct ClozeLocalSnapshot: nonisolated Codable, Sendable {
-    var leases: [String: ClozePreparedLease] = [:]
+    var leaseIDs: [String: String] = [:]
     var preparing: [String: String] = [:]
     var prompts: [String: ClozeFrozenPrompt] = [:]
     var pending: [ClozePendingUpload] = []
@@ -22,6 +22,7 @@ struct ClozeLocalStorage {
     var root = URL.applicationSupportDirectory.appending(path: "RotatingCloze", directoryHint: .isDirectory)
     var directory: URL { root.appending(path: String(userID), directoryHint: .isDirectory) }
     var file: URL { directory.appending(path: "session.json") }
+    var bundles: ClozeBundleCache { ClozeBundleCache(directory: directory.appending(path: "bundles")) }
 
     func load() throws -> ClozeLocalSnapshot {
         guard FileManager.default.fileExists(atPath: file.path) else { return ClozeLocalSnapshot() }
@@ -32,6 +33,14 @@ struct ClozeLocalStorage {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let data = try StorageCodec.encoder.encode(snapshot)
         try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    /// Explicit recovery preserves the entire damaged account, including queued receipts and bundles.
+    func preserveForRecovery() throws -> URL? {
+        guard FileManager.default.fileExists(atPath: directory.path) else { return nil }
+        let destination = root.appending(path: "recovery-\(userID)-\(UUID().uuidString)")
+        try FileManager.default.moveItem(at: directory, to: destination)
+        return destination
     }
 
     func remove() throws {
