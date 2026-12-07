@@ -18,7 +18,7 @@ extension ClozeOfflineOutbox {
         let prepared = try lease(leaseID)
         var progress = try state.progress[leaseID] ?? ClozeLocalProgress(lease: prepared)
         let selection = try ClozePromptProjection.select(lease: prepared, progress: progress, cardID: cardID, at: date, practice: practice)
-        let event = ClozeOfflineEvent(id: ClientIdentifier.ulid(), attemptId: ClientIdentifier.ulid(), cardId: cardID,
+        let event = ClozeOfflineEvent(id: ClientIdentifier.ulid().lowercased(), attemptId: ClientIdentifier.ulid().lowercased(), cardId: cardID,
             contextId: selection.context?.id, contextRevision: selection.context?.revision,
             kind: practice ? .practice : .review, shownAt: date, timeZone: prepared.snapshot.target.timeZone)
         let prompt = ClozeFrozenPrompt(targetID: targetID, leaseID: leaseID, card: selection.card, event: event,
@@ -80,7 +80,7 @@ extension ClozeOfflineOutbox {
     }
 
     private func phase(_ event: ClozeOfflineEvent, revealedAt: Date, reviewedAt: Date? = nil, rating: String? = nil) -> ClozeOfflineEvent {
-        ClozeOfflineEvent(id: ClientIdentifier.ulid(), attemptId: event.attemptId, cardId: event.cardId,
+        ClozeOfflineEvent(id: ClientIdentifier.ulid().lowercased(), attemptId: event.attemptId, cardId: event.cardId,
             contextId: event.contextId, contextRevision: event.contextRevision, kind: event.kind,
             shownAt: event.shownAt, revealedAt: revealedAt, reviewedAt: reviewedAt, rating: rating, timeZone: event.timeZone)
     }

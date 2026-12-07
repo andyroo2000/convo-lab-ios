@@ -13,6 +13,10 @@ final class ClozeAttemptProjectionTests: XCTestCase {
         try first.cache(lease)
         let at = lease.issuedAt.addingTimeInterval(1)
         let prompt = try first.begin(targetID: "target", cardID: "card", at: at)
+        XCTAssertEqual(prompt.event.id, prompt.event.id.lowercased())
+        XCTAssertEqual(prompt.event.attemptId, prompt.event.attemptId.lowercased())
+        XCTAssertThrowsError(try first.reveal(targetID: "target", at: at.addingTimeInterval(-1)))
+        XCTAssertEqual(first.state.pending.count, 1)
         XCTAssertEqual(prompt.card.prompt["clozeText"]?.stringValue, "雨で{{c1::延期した}}。")
         XCTAssertEqual(first.state.progress["lease"]?.rotation.remainingContextIds, ["a", "b"])
         let restored = ClozeOfflineOutbox(api: api, root: root)
@@ -20,6 +24,8 @@ final class ClozeAttemptProjectionTests: XCTestCase {
         XCTAssertEqual(try restored.begin(targetID: "target", cardID: "card", at: at).event, prompt.event)
         let reveal = try restored.reveal(targetID: "target", at: at.addingTimeInterval(1))
         XCTAssertEqual(try restored.reveal(targetID: "target", at: at.addingTimeInterval(2)).event, reveal.event)
+        XCTAssertThrowsError(try restored.grade(targetID: "target", rating: .good, at: at))
+        XCTAssertEqual(restored.state.pending.count, 2)
         let result = try restored.grade(targetID: "target", rating: .again, at: at.addingTimeInterval(3))
         XCTAssertFalse(result.practice)
         XCTAssertEqual(restored.state.pending.count, 3)
@@ -121,6 +127,32 @@ final class ClozeAttemptProjectionTests: XCTestCase {
         XCTAssertEqual(decoded.shownAt.timeIntervalSince1970, 1000.123, accuracy: 0.0001)
         XCTAssertEqual(decoded.revealedAt, decoded.shownAt)
         XCTAssertEqual(decoded.reviewedAt, decoded.shownAt)
+    }
+
+    @MainActor
+    func testInterveningPreviewDemotesLocallyWithoutChangingFrozenWireIdentity() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let box = ClozeOfflineOutbox(api: APIClient(baseURL: URL(string: "https://example.test")!), root: root)
+        try box.activate(userID: 1)
+        let lease = try fixture()
+        try box.cache(lease)
+        let at = lease.issuedAt.addingTimeInterval(1)
+        let prompt = try box.begin(targetID: "target", cardID: "card", at: at)
+        let preview = ClozeOfflineEvent(id: "preview-receipt", attemptId: "preview-attempt", cardId: "card", contextId: "a",
+            contextRevision: 1, kind: .preview, shownAt: at.addingTimeInterval(1), timeZone: "America/New_York")
+        try box.update {
+            $0.progress[lease.id]?.expose(preview, at: preview.shownAt, target: lease.snapshot.target)
+            $0.pending.append(.init(targetID: "target", leaseID: lease.id, event: preview))
+        }
+        _ = try box.reveal(targetID: "target", at: at.addingTimeInterval(2))
+        let result = try box.grade(targetID: "target", rating: .easy, at: at.addingTimeInterval(3))
+        XCTAssertTrue(result.practice)
+        XCTAssertEqual(result.after.state, prompt.card.state)
+        XCTAssertEqual(result.event.kind, .review)
+        XCTAssertEqual(result.event.attemptId, prompt.event.attemptId)
+        XCTAssertEqual(box.state.progress[lease.id]?.rotation.remainingContextIds, ["a", "b"])
+        XCTAssertEqual(box.state.pending.map { $0.event.kind }, [.review, .preview, .review, .review])
     }
 
     @MainActor
