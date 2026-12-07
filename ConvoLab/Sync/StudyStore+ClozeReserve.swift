@@ -13,7 +13,8 @@ extension StudyStore {
         clozeOfflinePreparationErrors = clozeOfflinePreparationErrors.filter { grouped[$0.key] != nil }
         for target in grouped.keys.sorted() {
             do {
-                try await prepareClozeFamily(target, cards: grouped[target] ?? [], userID: userID, generation: generation, preparesMedia: preparesMedia)
+                let retriesMedia = clozeOfflinePreparationErrors[target] != nil
+                try await prepareClozeFamily(target, cards: grouped[target] ?? [], userID: userID, generation: generation, preparesMedia: preparesMedia || retriesMedia)
                 clozeOfflinePreparationErrors.removeValue(forKey: target)
             } catch {
                 guard isCurrentActivation(userID, generation: generation), !Task.isCancelled else { throw CancellationError() }
@@ -29,7 +30,14 @@ extension StudyStore {
         for card in cards where card.state.queueState == "new" {
             try await clozeStudy.reserveIntroduction(lease: lease, cardID: card.reviewCardID)
         }
-        if preparesMedia { await mediaCache.prepare(urls: clozeBundleMedia(lease), category: "offline-study") }
+        if preparesMedia {
+            let urls = clozeBundleMedia(lease)
+            await mediaCache.prepare(urls: urls, category: "offline-study")
+            guard isCurrentActivation(userID, generation: generation) else { throw CancellationError() }
+            guard clozeMediaIsCached(urls) else {
+                throw ClozeReservePreparationError(message: "Some sentence audio is still unavailable. Retry when connected.")
+            }
+        }
         guard isCurrentActivation(userID, generation: generation) else { throw CancellationError() }
     }
 
@@ -57,7 +65,10 @@ extension StudyStore {
 
     private func clozeMediaIsCached(_ family: ClozeOfflineQueueSnapshot.Family) -> Bool {
         guard family.progress.requiresRefresh != true else { return false }
-        let urls = clozeBundleMedia(family.lease)
+        return clozeMediaIsCached(clozeBundleMedia(family.lease))
+    }
+
+    private func clozeMediaIsCached(_ urls: [URL]) -> Bool {
         let cached = mediaCache.cachedKeys(for: urls)
         return urls.allSatisfy { cached.contains(MediaCache.stableCacheKey(for: $0)) }
     }
@@ -68,5 +79,4 @@ extension StudyStore {
         if let prompt = clozeStudy.outbox.state.prompts[target] { return prompt.event.cardId == card.reviewCardID }
         return snapshot.isReady(card)
     }
-
 }
