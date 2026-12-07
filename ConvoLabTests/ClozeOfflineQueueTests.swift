@@ -66,4 +66,20 @@ final class ClozeOfflineQueueTests: XCTestCase {
         XCTAssertEqual(snapshot.ordered([sibling, fixture.card]).map(\.id), ["card", "aaa"])
         XCTAssertEqual(fixture.store.clozeSessionCards(snapshot.ordered([sibling, fixture.card])).map(\.id), ["card"])
     }
+
+    @MainActor
+    func testFrozenPromptCanReactivateAfterBundleExpiry() async throws {
+        let fixture = try ClozeReviewFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let prompt = try await fixture.store.beginClozeReview(card: fixture.card, practice: false)
+        fixture.store.cards = []
+        let record = try XCTUnwrap(fixture.store.localCardRepository.record(matching: fixture.card, userID: 1))
+        record.isInActiveSession = false
+        try fixture.container.mainContext.save()
+        fixture.store.activateOfflineDueCards(at: fixture.lease.expiresAt.addingTimeInterval(1))
+        XCTAssertEqual(fixture.store.cards.map(\.id), ["card"])
+        XCTAssertEqual(fixture.store.clozeStudy.outbox.state.prompts["target"]?.event, prompt.event)
+        XCTAssertEqual(fixture.store.clozeStudy.outbox.state.pending.count, 1)
+    }
+
 }

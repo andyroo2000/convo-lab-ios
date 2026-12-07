@@ -44,6 +44,14 @@ struct ClozeOfflineQueueSnapshot {
     }
 
     func ordered(_ cards: [StudyCard]) -> [StudyCard] {
+        var result = cards
+        let indices = cards.indices.filter { cards[$0].requiresClozeAttempt }
+        let rotating = orderedRotating(indices.map { cards[$0] })
+        for (index, card) in zip(indices, rotating) { result[index] = card }
+        return result
+    }
+
+    private func orderedRotating(_ cards: [StudyCard]) -> [StudyCard] {
         cards.sorted { left, right in
             let lhs = left.state.dueAt ?? .distantPast
             let rhs = right.state.dueAt ?? .distantPast

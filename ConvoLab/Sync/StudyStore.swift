@@ -185,6 +185,7 @@ final class StudyStore {
     var lastSyncAt: Date?
     var sessionInitialCardCount = 0
     var sessionCompletedCardIDs: Set<String> = []
+    var clozeOfflinePreparationErrors: [String: String] = [:]
     var clozeSkippedTargetIDs: Set<String> = []
     var clozeSessionGrades: [String: String] = [:]
     var invalidatedClozeReviewIDs: Set<String> = []
@@ -232,6 +233,7 @@ final class StudyStore {
         }
         sessionInitialCardCount = cards.count
         sessionCompletedCardIDs = []
+        clozeOfflinePreparationErrors = [:]
         clozeSkippedTargetIDs = []
         clozeSessionGrades = [:]
         invalidatedClozeReviewIDs = []
@@ -443,6 +445,7 @@ final class StudyStore {
         cardActionCardIDs = []
         sessionInitialCardCount = 0
         sessionCompletedCardIDs = []
+        clozeOfflinePreparationErrors = [:]
         clozeSkippedTargetIDs = []
         clozeSessionGrades = [:]
         invalidatedClozeReviewIDs = []

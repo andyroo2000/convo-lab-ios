@@ -5,16 +5,26 @@ extension StudyStore {
     func prepareClozeReserve(_ cards: [StudyCard], userID: Int, generation: Int, preparesMedia: Bool) async throws {
         let grouped = Dictionary(grouping: cards.filter { $0.clozeTargetId != nil }, by: { $0.clozeTargetId! })
         for target in grouped.keys.sorted() {
-            let lease = try await clozeStudy.prepare(targetID: target)
-            guard isCurrentActivation(userID, generation: generation) else { throw CancellationError() }
-            for card in grouped[target] ?? [] where card.state.queueState == "new" {
-                try await clozeStudy.reserveIntroduction(lease: lease, cardID: card.reviewCardID)
+            do {
+                try await prepareClozeFamily(target, cards: grouped[target] ?? [], userID: userID, generation: generation, preparesMedia: preparesMedia)
+                clozeOfflinePreparationErrors.removeValue(forKey: target)
+            } catch {
+                guard isCurrentActivation(userID, generation: generation), !Task.isCancelled else { throw CancellationError() }
+                if error is CancellationError { throw error }
+                clozeOfflinePreparationErrors[target] = error.localizedDescription
+                markOutboxRetryNeeded(for: error)
             }
-            if preparesMedia {
-                await mediaCache.prepare(urls: clozeBundleMedia(lease), category: "offline-study")
-            }
-            guard isCurrentActivation(userID, generation: generation) else { throw CancellationError() }
         }
+    }
+
+    private func prepareClozeFamily(_ target: String, cards: [StudyCard], userID: Int, generation: Int, preparesMedia: Bool) async throws {
+        let lease = try await clozeStudy.prepare(targetID: target)
+        guard isCurrentActivation(userID, generation: generation) else { throw CancellationError() }
+        for card in cards where card.state.queueState == "new" {
+            try await clozeStudy.reserveIntroduction(lease: lease, cardID: card.reviewCardID)
+        }
+        if preparesMedia { await mediaCache.prepare(urls: clozeBundleMedia(lease), category: "offline-study") }
+        guard isCurrentActivation(userID, generation: generation) else { throw CancellationError() }
     }
 
     func clozeBundleMedia(_ lease: ClozePreparedLease) -> [URL] {
@@ -34,7 +44,7 @@ extension StudyStore {
         let identifiers = rotating.reduce(into: Set<String>()) { $0.formUnion(StudyCardIdentity.identifiers(for: $1)) }
         let records = try context.fetch(FetchDescriptor<LocalCardRecord>(predicate: #Predicate { $0.userID == userID }))
         for record in records where !identifiers.isDisjoint(with: [record.normalizedID, record.syncID]) {
-            record.mediaPreparedAt = ready.isDisjoint(with: [record.normalizedID, record.syncID]) ? nil : .now
+            record.mediaPreparedAt = ready.isDisjoint(with: [record.normalizedID, record.syncID]) ? nil : (record.mediaPreparedAt ?? .now)
         }
         try context.save()
     }
@@ -49,6 +59,7 @@ extension StudyStore {
     func canActivateOfflineCloze(_ card: StudyCard, snapshot: ClozeOfflineQueueSnapshot, excluding families: Set<String>) -> Bool {
         guard card.requiresClozeAttempt else { return true }
         guard let target = card.clozeTargetId, !clozeSkippedTargetIDs.contains(target), !families.contains(target) else { return false }
+        if let prompt = clozeStudy.outbox.state.prompts[target] { return prompt.event.cardId == card.reviewCardID }
         return snapshot.isReady(card)
     }
 
