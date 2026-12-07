@@ -623,7 +623,11 @@ final class StudyStore {
                 $0.userID == userID && $0.mediaPreparedAt != nil
             }
         )
-        return (try? context.fetchCount(descriptor)) ?? 0
+        let records = (try? context.fetch(descriptor)) ?? []
+        let snapshot = ClozeOfflineQueueSnapshot(cards: libraryCards, outbox: clozeStudy.outbox, at: .now)
+        let unavailable = libraryCards.filter { $0.requiresClozeAttempt && !snapshot.isPrepared($0) }
+            .reduce(into: Set<String>()) { $0.formUnion(StudyCardIdentity.identifiers(for: $1)) }
+        return records.count { unavailable.isDisjoint(with: [$0.normalizedID, $0.syncID]) }
     }
 
     func refreshKnownKanji() async throws {
@@ -1111,6 +1115,7 @@ final class StudyStore {
             cachedKeys: cachedKeys,
             clearingOtherRecords: clearingOtherRecords
         )
+        try? updateClozePreparedState(cards, userID: userID)
     }
 
     private func acknowledgedCard(

@@ -213,7 +213,7 @@ extension StudyStore {
         return clozeSessionCards(StudySessionPolicy.eligibleCards(
             from: candidatesWithoutPendingDeletes,
             excluding: pendingReviewState.cardIDs
-        ))
+        ), allowsPreparation: true)
     }
 
     func retryLessonCard(_ card: StudyCard) {

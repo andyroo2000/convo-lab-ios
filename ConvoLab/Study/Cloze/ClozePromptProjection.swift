@@ -37,7 +37,7 @@ enum ClozePromptProjection {
         }
     }
 
-    private static func frozenCard(_ card: StudyCard, context: ClozePreparedSnapshot.Context) -> StudyCard {
+    static func frozenCard(_ card: StudyCard, context: ClozePreparedSnapshot.Context) -> StudyCard {
         StudyCard(id: card.id, syncId: card.syncId, noteId: card.noteId, revision: card.revision,
             cardType: card.cardType, prompt: context.bundle.prompt, answer: context.bundle.answer,
             state: card.state, answerAudioSource: nil, masteryLevel: card.masteryLevel,
