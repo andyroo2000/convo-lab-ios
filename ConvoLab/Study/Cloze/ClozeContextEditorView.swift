@@ -17,9 +17,9 @@ struct ClozeContextEditorView: View {
                     ClozeContextFields(session: session, content: draft.content)
                         .id(draft.context.id).disabled(session.locked)
                     actions(session, draft)
-                    ClozeContextPreviewView(content: draft.content, store: store) {
-                        Task { await session.play(player: player) }
-                    }.id("preview-\(draft.context.id)").disabled(session.busy)
+                    ClozeContextPreviewView(content: draft.content, store: store,
+                        play: { Task { await session.play(player: player) } }, reveal: session.revealPreview)
+                        .id("preview-\(draft.context.id)").disabled(session.busy)
                     ClozeContextSourcePicker(session: session)
                 }
                 if session.busy { ProgressView() }
@@ -37,13 +37,13 @@ struct ClozeContextEditorView: View {
         .navigationTitle("Contexts")
         .task(id: store.accountActivationGeneration) { await open() }
         .task(id: session?.selected?.generation?.id) { await pollGeneration() }
-        .onDisappear { player.stop(); Task { try? await store.flushClozeReviews() } }
+        .onDisappear { session?.stopPreview(player: player); Task { try? await store.flushClozeReviews() } }
         .confirmationDialog("Replace this local draft with the server version?", isPresented: $confirmsReload, titleVisibility: .visible) {
             Button("Reload server version", role: .destructive) { Task { await session?.reloadSelected() } }
         } message: { Text("Unsaved local text will be replaced. Use this after a conflicting edit or a lost response.") }
         .confirmationDialog("Preserve damaged drafts and start a new local file?", isPresented: $confirmsRecovery, titleVisibility: .visible) {
             Button("Preserve and reset local drafts", role: .destructive) { Task { await session?.recoverDrafts() } }
-        } message: { Text("The original file will be kept for recovery. Your published examples and server drafts stay intact.") }
+        } message: { Text("The original file will be kept for recovery. Unsynced draft requests need manual recovery from that copy. Your published examples and server drafts stay intact.") }
     }
 
     private func contextList(_ session: ClozeContextEditorSession) -> some View {
@@ -53,10 +53,10 @@ struct ClozeContextEditorView: View {
                 .font(.footnote).foregroundStyle(.secondary)
             ForEach(Array(contexts(session).enumerated()), id: \.element.id) { index, context in
                 Button("Example \(index + 1)\(context.disabledAt == nil ? "" : " · inactive")") {
-                    Task { player.stop(); await session.select(context) }
+                    Task { session.stopPreview(player: player); await session.select(context) }
                 }
             }
-            Button("Add context", systemImage: "plus") { Task { player.stop(); await session.add() } }
+            Button("Add context", systemImage: "plus") { Task { session.stopPreview(player: player); await session.add() } }
         }.disabled(session.busy)
     }
 

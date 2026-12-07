@@ -4,6 +4,7 @@ struct ClozeContextPreviewView: View {
     let content: ClozeContextContent
     let store: StudyStore
     let play: () -> Void
+    let reveal: () -> Bool
     @State private var revealed = false
 
     var body: some View {
@@ -16,7 +17,9 @@ struct ClozeContextPreviewView: View {
                 Text(maskedSentence)
                 if let cue = content.cue { Text(cue).font(.caption) }
             }
-            Button(revealed ? "Show front" : "Reveal answer") { revealed.toggle() }
+            Button(revealed ? "Show front" : "Reveal answer") {
+                if revealed || reveal() { revealed.toggle() }
+            }
         }
     }
 

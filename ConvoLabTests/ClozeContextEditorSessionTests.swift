@@ -155,6 +155,42 @@ final class ClozeContextEditorSessionTests: XCTestCase {
     }
 
     @MainActor
+    func testAlternativeLinesStayEditableButSavePayloadDropsBlankLines() async throws {
+        let fixture = try ClozeReviewFixture(client: client())
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        fixture.store.api.setAccessToken("owner")
+        let editor = try ClozeContextEditorSession(store: fixture.store, targetID: "target", root: fixture.root.appending(path: "drafts"))
+        await editor.add()
+        var content = try XCTUnwrap(editor.selected?.content)
+        content.acceptedAnswers = ["延期した", "", " 延期しました ", ""]
+        editor.edit(content)
+        XCTAssertEqual(editor.selected?.content.acceptedAnswers?.joined(separator: "\n"), "延期した\n\n 延期しました \n")
+        MockURLProtocol.handler = { _ in throw URLError(.networkConnectionLost) }
+        await editor.change(.save)
+        XCTAssertEqual(editor.selected?.pendingChange?.content?.acceptedAnswers, ["延期した", "延期しました"])
+        XCTAssertEqual(editor.selected?.content.acceptedAnswers, content.acceptedAnswers)
+    }
+
+    @MainActor
+    func testUnknownSourceRevisionCannotCopyAndPreviewRevealAddsAnUngradedExposure() async throws {
+        let fixture = try ClozeReviewFixture(client: client())
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        fixture.store.api.setAccessToken("owner")
+        let editor = try ClozeContextEditorSession(store: fixture.store, targetID: "target", root: fixture.root.appending(path: "drafts"))
+        await editor.add()
+        MockURLProtocol.handler = { _ in XCTFail("Unknown source revision must not submit a copy"); throw URLError(.badURL) }
+        XCTAssertNil(fixture.card.revision)
+        await editor.copy(fixture.card, audioMatches: false)
+        XCTAssertNotNil(editor.error)
+        XCTAssertNil(editor.selected?.pendingChange)
+        let count = fixture.store.clozeStudy.outbox.state.pending.count
+        XCTAssertTrue(editor.revealPreview())
+        XCTAssertEqual(fixture.store.clozeStudy.outbox.state.pending.count, count + 1)
+        XCTAssertEqual(fixture.store.clozeStudy.outbox.state.pending.last?.event.kind, .preview)
+        XCTAssertEqual(try fixture.store.reviewOutbox.pendingDeliverableCount(), 0)
+    }
+
+    @MainActor
     func testExplicitRecoveryPreservesDamagedDraftBytes() async throws {
         let fixture = try ClozeReviewFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }

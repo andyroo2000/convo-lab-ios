@@ -58,7 +58,8 @@ struct ClozeContextFields: View {
     private var alternatives: Binding<String> {
         Binding(get: { (content.acceptedAnswers ?? []).joined(separator: "\n") }, set: { value in
             var next = content
-            next.acceptedAnswers = value.components(separatedBy: .newlines).filter { !$0.isEmpty }
+            // Preserve the trailing empty line while typing the next alternative.
+            next.acceptedAnswers = value.components(separatedBy: .newlines)
             session.edit(next)
         })
     }

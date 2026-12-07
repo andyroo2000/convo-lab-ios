@@ -17,6 +17,7 @@ final class ClozeContextEditorSession {
     var generationStatus: String?
     var searchResults: [StudyCard] = []
     var needsDraftRecovery = false
+    var previewTrackID: String?
 
     var selected: ClozeContextLocalDraft? { drafts.first { $0.context.id == selectedID } }
     var locked: Bool { busy || selected?.pendingChange != nil || selected?.generation != nil }
@@ -103,8 +104,23 @@ final class ClozeContextEditorSession {
     }
 
     func prepareExposure() async throws {
-        _ = try await store.clozeStudy.prepare(targetID: targetID)
+        do { _ = try await store.clozeStudy.prepare(targetID: targetID) }
+        catch let error as URLError where error.code == .notConnectedToInternet {
+            throw ClozeContextEditorError.leaseUnavailable
+        }
         try ensureActive()
+    }
+
+    func revealPreview() -> Bool {
+        do {
+            try ensureActive()
+            try store.clozeStudy.outbox.recordAuthoringExposure(targetID: targetID)
+            return true
+        } catch { self.error = error.localizedDescription; return false }
+    }
+
+    func stopPreview(player: StudyAudioPlayer) {
+        if let previewTrackID, player.isCurrent(previewTrackID) { player.stop() }
     }
 
     func search(_ query: String) async {
@@ -129,7 +145,19 @@ final class ClozeContextEditorSession {
                 throw ClozeReservePreparationError(message: "This sentence's audio is unavailable. Retry when connected.")
             }
             try store.clozeStudy.outbox.recordAuthoringExposure(targetID: targetID, audio: true)
-            player.play(url: local, trackID: "context-\(selectedID ?? "")-\(id)")
+            let trackID = "context-\(selectedID ?? "")-\(id)"
+            previewTrackID = trackID
+            player.play(url: local, trackID: trackID)
+        }
+    }
+}
+
+enum ClozeContextEditorError: LocalizedError {
+    case sourceRevisionMissing, leaseUnavailable
+    var errorDescription: String? {
+        switch self {
+        case .sourceRevisionMissing: "Refresh this source card before copying it; its current revision is unknown."
+        case .leaseUnavailable: "Connect once to refresh this word's offline bundle, then resume editing. Your local draft is saved."
         }
     }
 }

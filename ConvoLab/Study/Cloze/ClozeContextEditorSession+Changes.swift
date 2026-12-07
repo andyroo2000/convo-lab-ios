@@ -13,14 +13,19 @@ extension ClozeContextEditorSession {
     func copy(_ source: StudyCard, audioMatches: Bool) async {
         await perform {
             guard let draft = selected, draft.pendingChange == nil, draft.generation == nil else { return }
+            guard let revision = source.revision else { throw ClozeContextEditorError.sourceRevisionMissing }
             try await send(.init(action: .copy, expectedVersion: draft.context.editorVersion,
-                sourceCardId: source.reviewCardID, sourceRevision: source.revision ?? 0,
+                sourceCardId: source.reviewCardID, sourceRevision: revision,
                 sameSenseConfirmed: true, audioMatchesConfirmed: audioMatches))
         }
     }
 
     func send(_ input: ClozeContextChange) async throws {
         guard var draft = selected else { return }
+        var input = input
+        let alternatives = input.content?.acceptedAnswers?
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        input.content?.acceptedAnswers = alternatives
         draft.pendingChange = input
         try persist(draft)
         let context = try await repository.change(targetID: targetID, contextID: draft.context.id, input: input)
