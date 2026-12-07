@@ -123,6 +123,11 @@ extension StudyStore {
         })
         try requireCurrentActivation(userID, generation: activationGeneration)
 
+        progress.record(await captureSynchronizationFailure(requiringRetry: true) {
+            try await self.flushClozeReviews()
+        })
+        try requireCurrentActivation(userID, generation: activationGeneration)
+
         return progress
     }
 
@@ -254,8 +259,8 @@ extension StudyStore {
     }
 
     private func publish(_ published: StudySyncCoordinator.PublishedCards) {
-        cards = published.session
-        libraryCards = published.library
+        cards = clozeSessionCards(published.session)
+        libraryCards = published.library.map(clozeProjectedCard)
         allCards = published.catalog
     }
 

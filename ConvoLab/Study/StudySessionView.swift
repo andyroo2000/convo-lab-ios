@@ -118,7 +118,7 @@ struct StudySessionView: View {
     }
 
     private var showsCardHeader: Bool {
-        card != nil && !lessonPreview && !practiceComplete && (practiceMode || !displayingCompletion)
+        card != nil && card?.requiresClozeAttempt != true && !lessonPreview && !practiceComplete && (practiceMode || !displayingCompletion)
     }
 
     private var queueCounts: StudyQueueCountsView {
@@ -159,6 +159,11 @@ struct StudySessionView: View {
             wrapUpContent
         } else if practiceComplete {
             practiceCompleteContent
+        } else if let card, card.requiresClozeAttempt {
+            ClozeStudyReviewView(store: store, player: player, card: card, practice: practiceMode) { result, rating in
+                completeClozeReview(result, rating: rating)
+            }
+            .id(card.id)
         } else if let card {
             if practiceMode {
                 Text("Practice only · results won’t affect your review schedule")
@@ -392,6 +397,10 @@ struct StudySessionView: View {
             resetCardTimer()
             didAutoplayAnswerForCardID = nil
         }
+        .onChange(of: store.invalidatedClozeReviewIDs) { _, invalidated in
+            reviewHistory.records.removeAll { invalidated.contains($0.id) }
+            wrapUpSummary = StudySessionWrapUpSummary.build(from: reviewHistory.records)
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 startTimeTracking()
@@ -404,7 +413,7 @@ struct StudySessionView: View {
         .task(id: promptRecording) { await loadPromptRecording(promptRecording) }
         .task(id: card?.presentation.back.audioURL) {
             answerFile = nil
-            guard let remoteURL = card?.presentation.back.audioURL else { return }
+            guard card?.requiresClozeAttempt != true, let remoteURL = card?.presentation.back.audioURL else { return }
             let resolvedURL = await store.playableMediaURL(for: remoteURL)
             guard !Task.isCancelled else { return }
             answerFile = (remoteURL, resolvedURL)
@@ -759,7 +768,7 @@ struct StudySessionView: View {
 
     private var promptRecording: StudyPromptRecording? {
         guard selectedGrade == nil, !showingAnswer, !lessonPreview, (practiceMode || !displayingCompletion),
-              let card, card.shouldAutoplayPromptAudio, let url = card.presentation.front.audioURL else { return nil }
+              let card, !card.requiresClozeAttempt, card.shouldAutoplayPromptAudio, let url = card.presentation.front.audioURL else { return nil }
         return StudyPromptRecording(cardID: card.id, url: url)
     }
 
@@ -914,8 +923,20 @@ struct StudySessionView: View {
         )
     }
 
+    private func completeClozeReview(_ result: ClozeLocalGradeResult, rating: ReviewRating) {
+        if practiceMode {
+            practiceCards = StudySessionPracticeQueue.applying(rating, to: practiceCards ?? [])
+        } else if !result.practice {
+            reviewHistory.records.append(StudySessionReviewRecord(
+                id: result.event.attemptId, cardBefore: result.before, cardAfter: result.after,
+                rating: rating, durationMilliseconds: Int(cardTimer.duration(at: .now) * 1_000),
+                reviewedAt: result.event.reviewedAt ?? .now))
+        }
+        resetCardTimer()
+    }
+
     private func submitGrade(_ rating: ReviewRating, card: StudyCard) {
-        guard showingAnswer, selectedGrade == nil, submittingReviewCardIDs.isEmpty else { return }
+        guard !card.requiresClozeAttempt, showingAnswer, selectedGrade == nil, submittingReviewCardIDs.isEmpty else { return }
         player.stop()
         if rating == .again, practiceMode || mode == .lessons { batchRetryIDs.insert(card.id) }
         gradeFeedback = (card, rating)
@@ -1045,6 +1066,7 @@ struct StudySessionView: View {
     private func undoLastAction() async {
         guard
             !practiceMode,
+            card?.requiresClozeAttempt != true,
             !displayingCompletion,
             !isUndoing,
             selectedGrade == nil,

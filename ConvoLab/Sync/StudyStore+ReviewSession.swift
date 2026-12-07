@@ -6,6 +6,9 @@ extension StudyStore {
     }
 
     func beginSessionFailureTracking() {
+        clozeSkippedTargetIDs = []
+        clozeSessionGrades = [:]
+        invalidatedClozeReviewIDs = []
         sessionFailedCardIDs = []
         sessionFailureWasPresentByEventID = [:]
     }
@@ -207,10 +210,10 @@ extension StudyStore {
             // the durable optimistic schedule with the older server snapshot.
             return localCard ?? resolvedCard
         }
-        return StudySessionPolicy.eligibleCards(
+        return clozeSessionCards(StudySessionPolicy.eligibleCards(
             from: candidatesWithoutPendingDeletes,
             excluding: pendingReviewState.cardIDs
-        )
+        ))
     }
 
     func retryLessonCard(_ card: StudyCard) {
@@ -248,6 +251,10 @@ extension StudyStore {
         reviewedAt: Date = .now
     ) async -> StagedStudyReview? {
         guard let userID = activeUserID else { return nil }
+        guard !card.requiresClozeAttempt else {
+            storageWriteErrorMessage = "Open this card in its rotating review before grading."
+            return nil
+        }
         guard storageMode == .persistent else {
             storageWriteErrorMessage = StorageWriteUnavailableError(domain: .study)
                 .localizedDescription
@@ -335,7 +342,7 @@ extension StudyStore {
         }
     }
 
-    private func applyOptimisticReview(
+    func applyOptimisticReview(
         _ staged: StagedStudyReview,
         originalCard: StudyCard,
         rating: ReviewRating

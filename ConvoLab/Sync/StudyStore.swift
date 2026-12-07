@@ -53,6 +53,7 @@ final class StudyStore {
     let overviewContext: ModelContext
     let mediaCache: MediaCache
     private let knownKanjiService: KnownKanjiService
+    let clozeStudy: ClozeStudyCoordinator
     let reviewOutbox: ReviewEventOutbox
     let reviewRecordingService: StudyReviewRecordingService
     let cardOutbox: CardMutationOutbox
@@ -184,6 +185,9 @@ final class StudyStore {
     var lastSyncAt: Date?
     var sessionInitialCardCount = 0
     var sessionCompletedCardIDs: Set<String> = []
+    var clozeSkippedTargetIDs: Set<String> = []
+    var clozeSessionGrades: [String: String] = [:]
+    var invalidatedClozeReviewIDs: Set<String> = []
     var sessionFailedCardIDs: Set<String> = [] {
         didSet { reviewQueueCache.invalidate() }
     }
@@ -228,6 +232,9 @@ final class StudyStore {
         }
         sessionInitialCardCount = cards.count
         sessionCompletedCardIDs = []
+        clozeSkippedTargetIDs = []
+        clozeSessionGrades = [:]
+        invalidatedClozeReviewIDs = []
         masteryAnimation = nil
         scheduleNextOfflineActivation()
     }
@@ -241,6 +248,7 @@ final class StudyStore {
         cardCatalogSnapshotCache: StudyCardCatalogSnapshotCache? = nil,
         dueActivationScheduler: any StudyDueActivationScheduling = RunLoopStudyDueActivationScheduler(),
         diagnostics: NativeDiagnostics = .shared,
+        clozeStorageRoot: URL? = nil,
         reviewProjection: @escaping (
             StudyCard,
             ReviewRating,
@@ -250,6 +258,11 @@ final class StudyStore {
         }
     ) {
         self.api = api
+        let isolated = context.container.configurations.contains { $0.isStoredInMemoryOnly }
+        let clozeRoot = clozeStorageRoot ?? (isolated
+            ? FileManager.default.temporaryDirectory.appending(path: "cloze-\(UUID().uuidString)")
+            : URL.applicationSupportDirectory.appending(path: "RotatingCloze"))
+        clozeStudy = ClozeStudyCoordinator(api: api, root: clozeRoot)
         self.context = context
         overviewContext = ModelContext(context.container)
         overviewContext.autosaveEnabled = false
@@ -322,6 +335,7 @@ final class StudyStore {
         guard activeUserID != userID else { return }
         deactivate()
         activeUserID = userID
+        clozeStudy.activate(userID: userID)
         mediaCache.activate(userID: userID)
         loadCachedOverview(userID: userID)
         loadLocalCards(userID: userID)
@@ -364,6 +378,7 @@ final class StudyStore {
     }
 
     private func deactivateOwnedServices() {
+        clozeStudy.deactivate()
         localCardRepository.clearDecodedCache()
         mediaCache.deactivate()
         knownKanjiService.deactivate()
@@ -428,6 +443,9 @@ final class StudyStore {
         cardActionCardIDs = []
         sessionInitialCardCount = 0
         sessionCompletedCardIDs = []
+        clozeSkippedTargetIDs = []
+        clozeSessionGrades = [:]
+        invalidatedClozeReviewIDs = []
         sessionFailedCardIDs = []
         sessionKind = "reviews"
         studySurfaceRevision += 1
@@ -1216,7 +1234,7 @@ final class StudyStore {
     func loadLocalCards(userID: Int) {
         studySurfaceRevision += 1
         cards = (try? localCardRepository.activeCards(userID: userID)) ?? []
-        cards = StudySessionPolicy.offlineOrderedCards(cards)
+        cards = clozeSessionCards(StudySessionPolicy.offlineOrderedCards(cards))
     }
 
     private func loadLocalCards(
@@ -1230,13 +1248,13 @@ final class StudyStore {
             uniquingKeysWith: { first, _ in first }
         )
         let preserved = order.compactMap { persistedByNormalizedID.removeValue(forKey: $0) }
-        cards = preserved + StudySessionPolicy.offlineOrderedCards(
+        cards = clozeSessionCards(preserved + StudySessionPolicy.offlineOrderedCards(
             Array(persistedByNormalizedID.values)
-        )
+        ))
     }
 
     func loadLibraryCards(userID: Int) {
-        libraryCards = (try? localCardRepository.libraryCards(userID: userID)) ?? []
+        libraryCards = ((try? localCardRepository.libraryCards(userID: userID)) ?? []).map(clozeProjectedCard)
     }
 
     func handleSyncError(_ error: any Error) {
