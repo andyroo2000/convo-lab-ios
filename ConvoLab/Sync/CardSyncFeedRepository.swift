@@ -873,6 +873,8 @@ final class CardSyncFeedRepository {
                 : serverCard.masteryLevel ?? localCard.masteryLevel,
             variantGroupId: serverCard.variantGroupId,
             variantStatus: serverCard.variantStatus,
+            clozeTargetId: serverCard.clozeTargetId,
+            requiredReviewCapability: serverCard.requiredReviewCapability,
             introductionCohortId: serverCard.introductionCohortId,
             selectionPolicy: serverCard.selectionPolicy,
             priorityUntil: serverCard.priorityUntil,

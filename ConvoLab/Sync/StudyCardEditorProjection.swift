@@ -79,6 +79,8 @@ enum StudyCardEditorProjection {
                 masteryLevel: card.masteryLevel,
                 variantGroupId: card.variantGroupId,
                 variantStatus: card.variantStatus,
+                clozeTargetId: card.clozeTargetId,
+                requiredReviewCapability: card.requiredReviewCapability,
                 introductionCohortId: card.introductionCohortId,
                 selectionPolicy: card.selectionPolicy,
                 priorityUntil: card.priorityUntil,
@@ -123,6 +125,8 @@ enum StudyCardEditorProjection {
             masteryLevel: latest.masteryLevel,
             variantGroupId: serverCard.variantGroupId,
             variantStatus: serverCard.variantStatus,
+            clozeTargetId: serverCard.clozeTargetId,
+            requiredReviewCapability: serverCard.requiredReviewCapability,
             introductionCohortId: serverCard.introductionCohortId
                 ?? latest.introductionCohortId,
             selectionPolicy: serverCard.selectionPolicy ?? latest.selectionPolicy,

@@ -387,6 +387,8 @@ struct StudyCard: nonisolated Codable, Identifiable, Hashable, Sendable {
     private struct ProgressionFieldPresence: nonisolated Hashable, Sendable {
         let variantGroupId: Bool
         let variantStatus: Bool
+        let clozeTargetId: Bool
+        let requiredReviewCapability: Bool
 
         // Payload field presence affects compatibility reconciliation, not the
         // semantic identity of an otherwise identical card.
@@ -409,6 +411,8 @@ struct StudyCard: nonisolated Codable, Identifiable, Hashable, Sendable {
         case masteryLevel
         case variantGroupId
         case variantStatus
+        case clozeTargetId
+        case requiredReviewCapability
         case introductionCohortId
         case selectionPolicy
         case priorityUntil
@@ -431,6 +435,8 @@ struct StudyCard: nonisolated Codable, Identifiable, Hashable, Sendable {
     let masteryLevel: String?
     let variantGroupId: String?
     let variantStatus: String?
+    let clozeTargetId: String?
+    let requiredReviewCapability: String?
     let introductionCohortId: String?
     let selectionPolicy: String?
     let priorityUntil: Date?
@@ -453,6 +459,8 @@ struct StudyCard: nonisolated Codable, Identifiable, Hashable, Sendable {
         masteryLevel: String? = nil,
         variantGroupId: String? = nil,
         variantStatus: String? = nil,
+        clozeTargetId: String? = nil,
+        requiredReviewCapability: String? = nil,
         introductionCohortId: String? = nil,
         selectionPolicy: String? = nil,
         priorityUntil: Date? = nil,
@@ -473,6 +481,8 @@ struct StudyCard: nonisolated Codable, Identifiable, Hashable, Sendable {
         self.masteryLevel = masteryLevel
         self.variantGroupId = variantGroupId
         self.variantStatus = variantStatus
+        self.clozeTargetId = clozeTargetId
+        self.requiredReviewCapability = requiredReviewCapability
         self.introductionCohortId = introductionCohortId
         self.selectionPolicy = selectionPolicy
         self.priorityUntil = priorityUntil
@@ -481,7 +491,9 @@ struct StudyCard: nonisolated Codable, Identifiable, Hashable, Sendable {
         self.updatedAt = updatedAt
         progressionFieldPresence = .init(
             variantGroupId: true,
-            variantStatus: true
+            variantStatus: true,
+            clozeTargetId: true,
+            requiredReviewCapability: true
         )
     }
 
@@ -515,6 +527,8 @@ struct StudyCard: nonisolated Codable, Identifiable, Hashable, Sendable {
         masteryLevel = try container.decodeIfPresent(String.self, forKey: .masteryLevel)
         variantGroupId = try container.decodeIfPresent(String.self, forKey: .variantGroupId)
         variantStatus = try container.decodeIfPresent(String.self, forKey: .variantStatus)
+        clozeTargetId = try container.decodeIfPresent(String.self, forKey: .clozeTargetId)
+        requiredReviewCapability = try container.decodeIfPresent(String.self, forKey: .requiredReviewCapability)
         introductionCohortId = try container.decodeIfPresent(
             String.self,
             forKey: .introductionCohortId
@@ -529,7 +543,9 @@ struct StudyCard: nonisolated Codable, Identifiable, Hashable, Sendable {
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
         progressionFieldPresence = .init(
             variantGroupId: container.contains(.variantGroupId),
-            variantStatus: container.contains(.variantStatus)
+            variantStatus: container.contains(.variantStatus),
+            clozeTargetId: container.contains(.clozeTargetId),
+            requiredReviewCapability: container.contains(.requiredReviewCapability)
         )
     }
 
@@ -548,6 +564,8 @@ struct StudyCard: nonisolated Codable, Identifiable, Hashable, Sendable {
         try container.encodeIfPresent(masteryLevel, forKey: .masteryLevel)
         try container.encode(variantGroupId, forKey: .variantGroupId)
         try container.encode(variantStatus, forKey: .variantStatus)
+        try container.encode(clozeTargetId, forKey: .clozeTargetId)
+        try container.encode(requiredReviewCapability, forKey: .requiredReviewCapability)
         try container.encodeIfPresent(introductionCohortId, forKey: .introductionCohortId)
         try container.encodeIfPresent(selectionPolicy, forKey: .selectionPolicy)
         try container.encodeIfPresent(priorityUntil, forKey: .priorityUntil)
@@ -561,6 +579,10 @@ struct StudyCard: nonisolated Codable, Identifiable, Hashable, Sendable {
 
     var reviewCardID: String { syncId ?? id }
 
+    var requiresClozeAttempt: Bool {
+        clozeTargetId != nil || requiredReviewCapability != nil
+    }
+
     func resolvedVariantGroupId(fallingBackTo fallback: String?) -> String? {
         progressionFieldPresence.variantGroupId ? variantGroupId : fallback
     }
@@ -571,6 +593,7 @@ struct StudyCard: nonisolated Codable, Identifiable, Hashable, Sendable {
 
     var includesProgressionMetadataProjection: Bool {
         progressionFieldPresence.variantGroupId && progressionFieldPresence.variantStatus
+            && progressionFieldPresence.clozeTargetId && progressionFieldPresence.requiredReviewCapability
     }
 
     func resolvingProgressionMetadata(fallingBackTo fallback: StudyCard) -> Self {
@@ -589,6 +612,9 @@ struct StudyCard: nonisolated Codable, Identifiable, Hashable, Sendable {
             masteryLevel: masteryLevel,
             variantGroupId: resolvedVariantGroupId(fallingBackTo: fallback.variantGroupId),
             variantStatus: resolvedVariantStatus(fallingBackTo: fallback.variantStatus),
+            clozeTargetId: progressionFieldPresence.clozeTargetId ? clozeTargetId : fallback.clozeTargetId,
+            requiredReviewCapability: progressionFieldPresence.requiredReviewCapability
+                ? requiredReviewCapability : fallback.requiredReviewCapability,
             introductionCohortId: introductionCohortId,
             selectionPolicy: selectionPolicy,
             priorityUntil: priorityUntil,
@@ -613,6 +639,8 @@ struct StudyCard: nonisolated Codable, Identifiable, Hashable, Sendable {
             masteryLevel: masteryLevel,
             variantGroupId: variantGroupId,
             variantStatus: variantStatus,
+            clozeTargetId: clozeTargetId,
+            requiredReviewCapability: requiredReviewCapability,
             introductionCohortId: introductionCohortId,
             selectionPolicy: selectionPolicy,
             priorityUntil: priorityUntil,
@@ -637,6 +665,8 @@ struct StudyCard: nonisolated Codable, Identifiable, Hashable, Sendable {
             masteryLevel: masteryLevel,
             variantGroupId: variantGroupId,
             variantStatus: variantStatus,
+            clozeTargetId: clozeTargetId,
+            requiredReviewCapability: requiredReviewCapability,
             introductionCohortId: introductionCohortId,
             selectionPolicy: selectionPolicy,
             priorityUntil: priorityUntil,
@@ -775,6 +805,8 @@ struct StudyCard: nonisolated Codable, Identifiable, Hashable, Sendable {
             answerAudioSource: answerAudioSource,
             variantGroupId: variantGroupId,
             variantStatus: variantStatus,
+            clozeTargetId: clozeTargetId,
+            requiredReviewCapability: requiredReviewCapability,
             introductionCohortId: introductionCohortId,
             selectionPolicy: selectionPolicy,
             priorityUntil: priorityUntil,

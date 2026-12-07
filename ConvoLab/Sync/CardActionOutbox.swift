@@ -359,18 +359,7 @@ enum StudyCardActionProjection {
                 dueAt: resolvedDueAt,
                 timeZone: nil
             )
-            let queueState = restoredQueueState(for: card)
-            projectedState = replacingState(
-                card,
-                dueAt: resolvedDueAt,
-                queueState: queueState,
-                scheduler: dueOverrideScheduler(
-                    card.state.scheduler,
-                    dueAt: resolvedDueAt,
-                    queueState: queueState,
-                    now: now
-                )
-            )
+            projectedState = scheduledState(card, dueAt: resolvedDueAt, now: now)
         case .unsuspend:
             request = StudyCardActionRequest(
                 action: .unsuspend,
@@ -378,44 +367,41 @@ enum StudyCardActionProjection {
                 dueAt: nil,
                 timeZone: nil
             )
-            let resolvedDueAt = card.state.dueAt ?? now
-            let queueState = restoredQueueState(for: card)
-            projectedState = replacingState(
-                card,
-                dueAt: resolvedDueAt,
-                queueState: queueState,
-                scheduler: dueOverrideScheduler(
-                    card.state.scheduler,
-                    dueAt: resolvedDueAt,
-                    queueState: queueState,
-                    now: now
-                )
-            )
+            projectedState = scheduledState(card, dueAt: card.state.dueAt ?? now, now: now)
         }
 
-        return (
-            request,
-            StudyCard(
-                id: card.id,
-                syncId: card.syncId,
-                noteId: card.noteId,
-                revision: card.revision,
-                cardType: card.cardType,
-                prompt: card.prompt,
-                answer: card.answer,
-                serverPresentation: card.serverPresentation,
-                state: projectedState,
-                answerAudioSource: card.answerAudioSource,
-                masteryLevel: card.masteryLevel,
-                variantGroupId: card.variantGroupId,
-                variantStatus: card.variantStatus,
-                introductionCohortId: card.introductionCohortId,
-                selectionPolicy: card.selectionPolicy,
-                priorityUntil: card.priorityUntil,
-                introductionAvailableAt: card.introductionAvailableAt,
-                createdAt: card.createdAt,
-                updatedAt: now
-            )
+        return (request, projectedCard(card, state: projectedState, at: now))
+    }
+
+    private static func scheduledState(_ card: StudyCard, dueAt: Date, now: Date) -> StudyCard.State {
+        let queueState = restoredQueueState(for: card)
+        return replacingState(card, dueAt: dueAt, queueState: queueState,
+            scheduler: dueOverrideScheduler(card.state.scheduler, dueAt: dueAt, queueState: queueState, now: now))
+    }
+
+    private static func projectedCard(_ card: StudyCard, state: StudyCard.State, at date: Date) -> StudyCard {
+        StudyCard(
+            id: card.id,
+            syncId: card.syncId,
+            noteId: card.noteId,
+            revision: card.revision,
+            cardType: card.cardType,
+            prompt: card.prompt,
+            answer: card.answer,
+            serverPresentation: card.serverPresentation,
+            state: state,
+            answerAudioSource: card.answerAudioSource,
+            masteryLevel: card.masteryLevel,
+            variantGroupId: card.variantGroupId,
+            variantStatus: card.variantStatus,
+            clozeTargetId: card.clozeTargetId,
+            requiredReviewCapability: card.requiredReviewCapability,
+            introductionCohortId: card.introductionCohortId,
+            selectionPolicy: card.selectionPolicy,
+            priorityUntil: card.priorityUntil,
+            introductionAvailableAt: card.introductionAvailableAt,
+            createdAt: card.createdAt,
+            updatedAt: date
         )
     }
 
