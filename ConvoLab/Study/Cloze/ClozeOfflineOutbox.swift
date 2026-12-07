@@ -12,6 +12,10 @@ final class ClozeOfflineOutbox {
     private(set) var state = ClozeLocalSnapshot()
     private(set) var activeUserID: Int?
 
+    var pendingTargetIDs: Set<String> {
+        Set(state.pending.map(\.targetID)).union(state.playbacks.map(\.targetID)).union(state.reports.map(\.targetID))
+    }
+
     init(api: APIClient, root: URL = URL.applicationSupportDirectory.appending(path: "RotatingCloze")) {
         self.api = api
         storageRoot = root
@@ -44,6 +48,7 @@ final class ClozeOfflineOutbox {
         try edit(&next)
         try ClozePendingIdentity.validate(next.pending, replacing: state.pending)
         try ClozePendingIdentity.validatePlaybacks(next.playbacks, replacing: state.playbacks)
+        try ClozePendingIdentity.validateReports(next.reports, replacing: state.reports)
         ClozeLocalRetention.trimOutcomes(&next)
         try storage.save(next)
         state = next
@@ -72,8 +77,7 @@ final class ClozeOfflineOutbox {
     }
 
     func hasUnfinishedWork(targetID: String) -> Bool {
-        state.prompts[targetID] != nil || state.pending.contains { $0.targetID == targetID }
-            || state.playbacks.contains { $0.targetID == targetID }
+        state.prompts[targetID] != nil || pendingTargetIDs.contains(targetID)
     }
 
     /// Dismiss an expired or unwanted display without erasing its exposure receipts.
@@ -113,6 +117,9 @@ final class ClozeOfflineOutbox {
             for index in next.playbacks.indices where next.playbacks[index].attemptID == attemptID {
                 next.playbacks[index].rejection = nil
             }
+            for index in next.reports.indices where next.reports[index].attemptID == attemptID {
+                next.reports[index].rejection = nil
+            }
         }
     }
 
@@ -141,17 +148,32 @@ final class ClozeOfflineOutbox {
                 try acknowledge(pending, outcome: outcome)
                 continue
             }
-            // Parent phases must be accepted before playback. A rejected parent keeps its audio for recovery.
-            guard let playback = state.playbacks.first(where: { candidate in
-                candidate.rejection == nil && !state.pending.contains { $0.event.attemptId == candidate.attemptID }
-            }) else { return }
-            guard let outcome = try await submitPlayback(playback, userID: userID, generation: operationGeneration, token: token) else { continue }
-            try await reconcile(outcome)
-            try ensureActive(userID, generation: operationGeneration)
-            try update {
-                if !outcome.invalidatedReviewIds.isEmpty { $0.progress[playback.leaseID]?.requiresRefresh = true }
-                $0.playbacks.removeAll { $0.id == playback.id }
-            }
+            if try await drainActivity(userID: userID, generation: operationGeneration, token: token, reconcile: reconcile) { continue }
+            return
+        }
+    }
+
+    private func drainActivity(userID: Int, generation: Int, token: String?,
+                               reconcile: @MainActor (ClozeOfflineOutcome) async throws -> Void) async throws -> Bool {
+        guard let activity = ClozePendingActivity.next(in: state) else { return false }
+        guard let outcome = try await submitActivity(activity, userID: userID, generation: generation, token: token) else { return true }
+        try await reconcile(outcome)
+        try ensureActive(userID, generation: generation)
+        try update { activity.acknowledge(in: &$0, outcome: outcome) }
+        return true
+    }
+
+    private func submitActivity(_ activity: ClozePendingActivity, userID: Int, generation: Int,
+                                token: String?) async throws -> ClozeOfflineOutcome? {
+        do {
+            let outcome = try await activity.send(api: api, token: token)
+            try ensureActive(userID, generation: generation)
+            return outcome
+        } catch {
+            try ensureActive(userID, generation: generation)
+            guard Self.isPermanentRejection(error) else { throw error }
+            try update { activity.reject(in: &$0, message: error.localizedDescription) }
+            return nil
         }
     }
 
@@ -165,27 +187,6 @@ final class ClozeOfflineOutbox {
         }
     }
 
-    private func submitPlayback(_ pending: ClozePendingPlayback, userID: Int, generation operationGeneration: Int,
-                                token: String?) async throws -> ClozeOfflineOutcome? {
-        do {
-            let result: ClozePlaybackResponse = try await api.request(
-                "/api/study/cloze-pilot/\(pending.targetID)/attempts/\(pending.attemptID)/audio/\(pending.id)",
-                method: "POST", body: pending.event, authorizationToken: token)
-            try ensureActive(userID, generation: operationGeneration)
-            guard result.outcome.activityId == pending.id, result.outcome.attemptId == pending.attemptID,
-                  result.outcome.status == "recorded" else { throw APIClientError.invalidResponse }
-            return result.outcome.canonicalOutcome
-        } catch {
-            try ensureActive(userID, generation: operationGeneration)
-            guard Self.isPermanentRejection(error) else { throw error }
-            try update {
-                guard let index = $0.playbacks.firstIndex(where: { $0.id == pending.id }) else { return }
-                $0.playbacks[index].rejection = error.localizedDescription
-                $0.progress[pending.leaseID]?.requiresRefresh = true
-            }
-            return nil
-        }
-    }
 
     private func submit(_ pending: ClozePendingUpload, userID: Int, generation operationGeneration: Int,
                         token: String?) async throws -> ClozeOfflineOutcome? {

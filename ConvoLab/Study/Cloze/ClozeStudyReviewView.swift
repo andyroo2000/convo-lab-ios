@@ -33,7 +33,7 @@ struct ClozeStudyReviewView: View {
                     Button("Reveal answer") { reveal() }.buttonStyle(StudyRevealButtonStyle())
                 }
             } else if session.completed {
-                Text("Review saved").foregroundStyle(.secondary)
+                Text(session.completionMessage).foregroundStyle(.secondary)
             } else if session.busy {
                 ProgressView("Preparing review…")
             } else {
@@ -58,6 +58,9 @@ struct ClozeStudyReviewView: View {
             Text("Rotating review").font(.caption).foregroundStyle(.secondary)
             Spacer()
             Menu {
+                if session.prompt?.event.contextId != nil {
+                    Button("Problem with this example", systemImage: "flag") { report() }
+                }
                 if session.prompt != nil {
                     Button("Close this review", systemImage: "xmark.circle") { close() }
                 }
@@ -119,6 +122,12 @@ struct ClozeStudyReviewView: View {
     private func close() {
         player.stop()
         do { try session.close(store: store); flush() }
+        catch { session.error = error.localizedDescription }
+    }
+
+    private func report() {
+        player.stop()
+        do { try session.report(store: store); flush() }
         catch { session.error = error.localizedDescription }
     }
 

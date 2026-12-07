@@ -29,4 +29,13 @@ enum ClozePendingIdentity {
         }
     }
 
+    static func validateReports(_ pending: [ClozePendingReport], replacing previous: [ClozePendingReport]) throws {
+        var seen = Set<String>()
+        let existing = Dictionary(previous.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for upload in pending {
+            guard seen.insert(upload.id).inserted else { throw Conflict.duplicateReceipt }
+            if let prior = existing[upload.id], !prior.matches(upload) { throw Conflict.changedReceipt }
+        }
+    }
+
 }
