@@ -64,7 +64,10 @@ struct ClozePreparedSnapshot: nonisolated Codable, Sendable {
 }
 
 struct ClozeOfflineEvent: nonisolated Codable, Identifiable, Equatable, Sendable {
-    enum Kind: String, nonisolated Codable, Sendable { case review, practice, preview, audio }
+    enum Kind: String, nonisolated Codable, Sendable {
+        case review, lesson, practice, preview, audio
+        var changesSchedule: Bool { self == .review || self == .lesson }
+    }
     let id: String
     let attemptId: String
     let cardId: String

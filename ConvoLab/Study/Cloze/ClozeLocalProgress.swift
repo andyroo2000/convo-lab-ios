@@ -55,7 +55,7 @@ struct ClozeLocalProgress: nonisolated Codable, Sendable {
         if case let .number(value) = target.policy["separationHours"] { hours = min(168, max(24, Int(exactly: value) ?? 24)) } else { hours = 24 }
         let until = ClozeStudyClock.separatedUntil(date, timeZone: event.timeZone, hours: hours)
         let previous = exposures[event.cardId]
-        let preview = event.kind != .review
+        let preview = !event.kind.changesSchedule
         let previewUntil = preview ? max(previous?.previewSeparationUntil ?? .distantPast, until) : previous?.previewSeparationUntil
         exposures[event.cardId] = .init(cardId: event.cardId, exposedAt: max(previous?.exposedAt ?? .distantPast, date),
             separationUntil: max(previous?.separationUntil ?? .distantPast, until), previewSeparationUntil: previewUntil)

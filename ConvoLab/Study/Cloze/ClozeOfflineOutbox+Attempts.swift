@@ -10,18 +10,27 @@ struct ClozeLocalGradeResult {
 
 extension ClozeOfflineOutbox {
     func begin(targetID: String, cardID: String, practice: Bool = false, at date: Date = .now) throws -> ClozeFrozenPrompt {
+        try begin(targetID: targetID, cardID: cardID, kind: practice ? .practice : .review, at: date)
+    }
+
+    func beginLesson(targetID: String, cardID: String, at date: Date = .now) throws -> ClozeFrozenPrompt {
+        try begin(targetID: targetID, cardID: cardID, kind: .lesson, at: date)
+    }
+
+    private func begin(targetID: String, cardID: String, kind: ClozeOfflineEvent.Kind, at date: Date) throws -> ClozeFrozenPrompt {
         let date = ISO8601Milliseconds.canonicalDate(date)
         if let existing = state.prompts[targetID] {
-            guard existing.event.cardId == cardID, (existing.event.kind == .practice) == practice else { throw ClozeProjectionError.unavailable }
+            guard existing.event.cardId == cardID, existing.event.kind == kind else { throw ClozeProjectionError.unavailable }
             return existing
         }
         guard let leaseID = state.leaseIDs[targetID] else { throw ClozeProjectionError.unavailable }
         let prepared = try lease(leaseID)
         var progress = try state.progress[leaseID] ?? ClozeLocalProgress(lease: prepared)
-        let selection = try ClozePromptProjection.select(lease: prepared, progress: progress, cardID: cardID, at: date, practice: practice)
+        if kind == .lesson, progress.cards[cardID]?.state.queueState != "new" { throw ClozeProjectionError.unavailable }
+        let selection = try ClozePromptProjection.select(lease: prepared, progress: progress, cardID: cardID, at: date, practice: kind == .practice)
         let event = ClozeOfflineEvent(id: ClientIdentifier.ulid().lowercased(), attemptId: ClientIdentifier.ulid().lowercased(), cardId: cardID,
             contextId: selection.context?.id, contextRevision: selection.context?.revision,
-            kind: practice ? .practice : .review, shownAt: date, timeZone: prepared.snapshot.target.timeZone)
+            kind: kind, shownAt: date, timeZone: prepared.snapshot.target.timeZone)
         let prompt = ClozeFrozenPrompt(targetID: targetID, leaseID: leaseID, card: selection.card, event: event,
             rotationAfterGrade: selection.rotationAfterGrade, sameDayRelearning: selection.repeating)
         progress.expose(event, at: date, target: prepared.snapshot.target)

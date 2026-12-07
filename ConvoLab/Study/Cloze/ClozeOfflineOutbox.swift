@@ -221,7 +221,7 @@ final class ClozeOfflineOutbox {
     }
 
     private static func needsProjectionRefresh(_ outcome: ClozeOfflineOutcome, pending: ClozePendingUpload) -> Bool {
-        !outcome.invalidatedReviewIds.isEmpty || (outcome.status == "practice" && pending.event.kind == .review)
+        !outcome.invalidatedReviewIds.isEmpty || (outcome.status == "practice" && pending.event.kind.changesSchedule)
     }
 
     private static func isPermanentRejection(_ error: any Error) -> Bool {
