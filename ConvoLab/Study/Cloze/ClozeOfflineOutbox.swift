@@ -48,10 +48,27 @@ final class ClozeOfflineOutbox {
 
     func cache(_ lease: ClozePreparedLease) throws {
         guard let storage else { throw CancellationError() }
+        let targetID = lease.snapshot.target.id
+        if state.leaseIDs[targetID] != lease.id && hasUnfinishedWork(targetID: targetID) {
+            throw ClozeProjectionError.pendingReviews
+        }
         try storage.bundles.store(lease)
-        try update { $0.leaseIDs[lease.snapshot.target.id] = lease.id }
+        try update {
+            $0.leaseIDs[lease.snapshot.target.id] = lease.id
+            let retained = ClozeLocalRetention.referencedLeases($0)
+            $0.progress = $0.progress.filter { retained.contains($0.key) }
+        }
         // Pending attempts retain their original lease even after a target is refreshed.
         try? storage.bundles.prune(keeping: ClozeLocalRetention.referencedLeases(state))
+    }
+
+    func hasUnfinishedWork(targetID: String) -> Bool {
+        state.prompts[targetID] != nil || state.pending.contains { $0.targetID == targetID }
+    }
+
+    /// Dismiss an expired or unwanted display without erasing its exposure receipts.
+    func abandon(targetID: String) throws {
+        try update { $0.prompts.removeValue(forKey: targetID) }
     }
 
     func lease(_ leaseID: String) throws -> ClozePreparedLease {
@@ -106,6 +123,9 @@ final class ClozeOfflineOutbox {
             try await reconcile(outcome)
             try ensureActive(userID, generation: operationGeneration)
             try update {
+                if Self.needsProjectionRefresh(outcome, pending: pending) {
+                    $0.progress[pending.leaseID]?.requiresRefresh = true
+                }
                 $0.outcomes[outcome.attemptId] = outcome
                 $0.outcomeRecordedAt[outcome.attemptId] = .now
                 $0.pending.removeAll { $0.id == pending.id }
@@ -137,12 +157,17 @@ final class ClozeOfflineOutbox {
         try update { next in
             for index in next.pending.indices where next.pending[index].event.attemptId == attemptID {
                 next.pending[index].rejection = message
+                next.progress[next.pending[index].leaseID]?.requiresRefresh = true
             }
         }
     }
 
     private func ensureActive(_ userID: Int, generation expected: Int) throws {
         guard activeUserID == userID, generation == expected, !Task.isCancelled else { throw CancellationError() }
+    }
+
+    private static func needsProjectionRefresh(_ outcome: ClozeOfflineOutcome, pending: ClozePendingUpload) -> Bool {
+        !outcome.invalidatedReviewIds.isEmpty || (outcome.status == "practice" && pending.event.kind == .review)
     }
 
     private static func isPermanentRejection(_ error: any Error) -> Bool {

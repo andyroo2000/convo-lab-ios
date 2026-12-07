@@ -95,9 +95,9 @@ final class ClozeBundleCacheTests: XCTestCase {
         let event = ClozeOfflineEvent(id: "receipt", attemptId: "attempt", cardId: "card", contextId: nil,
                                      contextRevision: nil, kind: .audio, shownAt: .now, timeZone: "UTC")
         try outbox.update { $0.pending = [.init(targetID: "target", leaseID: "old", event: event)] }
-        try outbox.cache(fixture(id: "new"))
+        XCTAssertThrowsError(try outbox.cache(fixture(id: "new")))
         XCTAssertEqual(try outbox.lease("old").id, "old")
-        XCTAssertEqual(outbox.state.leaseIDs["target"], "new")
+        XCTAssertEqual(outbox.state.leaseIDs["target"], "old")
         let preserved = try XCTUnwrap(outbox.recoverAccount(userID: 1))
         XCTAssertTrue(outbox.state.pending.isEmpty)
         let prior = try StorageCodec.decoder.decode(ClozeLocalSnapshot.self, from: Data(contentsOf: preserved.appending(path: "session.json")))

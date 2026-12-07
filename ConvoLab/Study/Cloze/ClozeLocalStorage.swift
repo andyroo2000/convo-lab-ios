@@ -5,6 +5,8 @@ struct ClozeFrozenPrompt: nonisolated Codable, Sendable {
     let leaseID: String
     let card: StudyCard
     var event: ClozeOfflineEvent
+    var rotationAfterGrade: ClozePreparedSnapshot.Rotation? = nil
+    var sameDayRelearning: Bool? = nil
 }
 
 /// One atomic document commits the frozen display and its exposure together.
