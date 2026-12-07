@@ -75,6 +75,24 @@ final class ClozePolicyProjectionTests: XCTestCase {
     }
 
     @MainActor
+    func testLessonActivatesProductionWithoutRetrievalEvidenceAndLegacyLeaseStaysConservative() async throws {
+        let at = Date.now
+        var state = ClozePolicyProgress(productionSuccess: false, meaningRetirementEarned: false,
+            audioRetirementEarned: false, activatedAt: nil, recognitionRun: .init(), audioRun: .init())
+        state.accept(event(at: at, rating: "easy", kind: .lesson), role: "production", productionRun: .init(),
+            usableContexts: 2, sameDayRelearning: false, previousExposure: nil)
+        XCTAssertEqual(state.activatedAt, at)
+        XCTAssertFalse(state.productionSuccess)
+        XCTAssertFalse(state.meaningRetirementEarned)
+        let fixture = try ClozeReviewFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let progress = try ClozeLocalProgress(lease: fixture.lease)
+        XCTAssertNil(progress.policy)
+        XCTAssertEqual(ClozePolicyProjection.availableAt(cardID: "card", lease: fixture.lease, progress: progress),
+            fixture.lease.snapshot.target.cards.first?.availableAt)
+    }
+
+    @MainActor
     private func event(at: Date, rating: String, kind: ClozeOfflineEvent.Kind = .review) -> ClozeOfflineEvent {
         .init(id: "event", attemptId: "attempt", cardId: "card", contextId: "a", contextRevision: 1,
             kind: kind, shownAt: at, revealedAt: at, reviewedAt: at, rating: rating, timeZone: "UTC")

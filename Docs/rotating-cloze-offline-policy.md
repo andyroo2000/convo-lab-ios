@@ -6,4 +6,4 @@ Local progress persists first-success evidence, distinct-day recognition/listeni
 
 Both prompt selection and queue/count readiness use the same projection. New cards still require a server-issued introduction reservation. Manual suspension, source restrictions, missing contexts, lease expiry, pending policy refresh, and sibling separation remain barriers. Canonical upload reconciliation remains authoritative across devices.
 
-Validation: 19 projection/attempt/grade/shared-fixture tests and 13 queue/readiness tests passed. The shared PHP/Swift policy fixture covers 22 policy reasons and five recognition-run sequences (SHA-256 f3b31a285abecf684961b3314fae00430450b4f28e028b73d8a1c19b8bce502b). CodeScene reviewed all 11 source/test files with no findings. The full app compiled for the simulator.
+Validation: 20 projection/attempt/grade/shared-fixture tests and 13 queue/readiness tests passed. The shared PHP/Swift policy fixture covers 22 policy reasons and five recognition-run sequences (SHA-256 f3b31a285abecf684961b3314fae00430450b4f28e028b73d8a1c19b8bce502b). CodeScene reviewed all 11 source/test files with no findings. The full app compiled for the simulator.

@@ -18,7 +18,8 @@ enum ClozePolicyProjection {
               let card = progress.cards[cardID],
               let baseline = lease.snapshot.cards.first(where: { $0.id == cardID })?.availableWithoutPolicyAt else { return nil }
         let role = role(cardID, snapshot: lease.snapshot)
-        let mastery = recognitionMastery(snapshot: lease.snapshot, cards: progress.cards)
+        let needsMastery = role == "production" && policy.path == .recognitionFirst && policy.unlockAfter != .successfulRetrieval
+        let mastery = needsMastery ? recognitionMastery(snapshot: lease.snapshot, cards: progress.cards) : .apprentice
         let member = Card(role: role, introduced: card.state.introducedAt != nil, keep: policy.keepCardIds.contains(cardID))
         let environment = Environment(productionActive: projection.productionActive, recognitionMastery: mastery)
         guard reason(card: member, policy: policy, state: state, environment: environment) == nil else { return nil }
