@@ -116,6 +116,9 @@ final class ClozeContextEditorSession {
             try ensureActive()
             try store.clozeStudy.outbox.recordAuthoringExposure(targetID: targetID)
             return true
+        } catch ClozeProjectionError.unavailable {
+            error = ClozeContextEditorError.leaseUnavailable.localizedDescription
+            return false
         } catch { self.error = error.localizedDescription; return false }
     }
 

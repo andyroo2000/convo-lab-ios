@@ -34,13 +34,28 @@ extension ClozeContextEditorSession {
                 if let id = snapshot.leaseIDs[targetID] { snapshot.progress[id]?.requiresRefresh = true }
             }
         }
-        let context = try await repository.change(targetID: targetID, contextID: draft.context.id, input: input)
-        try ensureActive()
-        try adopt(context)
+        do {
+            let context = try await repository.change(targetID: targetID, contextID: draft.context.id, input: input)
+            try ensureActive()
+            try adopt(context)
+        } catch {
+            try ensureActive()
+            if case let APIClientError.rejected(status, _) = error, [400, 403, 404, 409, 410, 422].contains(status) {
+                draft.pendingChange = nil
+                try persist(draft)
+            }
+            throw error
+        }
     }
 
     func adopt(_ context: ClozeEditableContext, generation: ClozeGenerationInput? = nil) throws {
-        try persist(.init(context: context, content: context.draft ?? context.published ?? .init(), generation: generation))
+        if context.removedAt != nil {
+            try storage.remove(contextID: context.id)
+            drafts.removeAll { $0.context.id == context.id }
+            if selectedID == context.id { selectedID = nil }
+        } else {
+            try persist(.init(context: context, content: context.draft ?? context.published ?? .init(), generation: generation))
+        }
         if let workspace {
             self.workspace = .init(target: workspace.target, contexts: workspace.contexts.filter { $0.id != context.id } + [context])
         }

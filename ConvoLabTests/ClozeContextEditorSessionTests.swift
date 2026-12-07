@@ -155,6 +155,36 @@ final class ClozeContextEditorSessionTests: XCTestCase {
     }
 
     @MainActor
+    func testDefinitiveRejectionsKeepTextEditableAndSuccessfulRemovalClosesTheDraft() async throws {
+        let fixture = try ClozeReviewFixture(client: client())
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        fixture.store.api.setAccessToken("owner")
+        let editor = try ClozeContextEditorSession(store: fixture.store, targetID: "target", root: fixture.root.appending(path: "drafts"))
+        await editor.add()
+        for status in [422, 409] {
+            MockURLProtocol.handler = { request in
+                (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!,
+                 Data("{\"message\":\"Fix the content or reload the current version\"}".utf8))
+            }
+            await editor.change(.save)
+            XCTAssertNil(editor.selected?.pendingChange)
+            XCTAssertNotNil(editor.error)
+            editor.edit(.init(sentence: "Preserved correction \(status)"))
+            XCTAssertEqual(editor.selected?.content.sentence, "Preserved correction \(status)")
+        }
+        var removed = try XCTUnwrap(editor.selected?.context)
+        removed.editorVersion = 2
+        removed.removedAt = "2026-12-07T00:00:00Z"
+        let response = removed
+        MockURLProtocol.handler = { request in try Self.response(request, context: response) }
+        await editor.change(.remove)
+        XCTAssertNil(editor.error)
+        XCTAssertNil(editor.selectedID)
+        XCTAssertNil(editor.selected)
+        XCTAssertTrue(try editor.storage.load().isEmpty)
+    }
+
+    @MainActor
     func testLostPublicationResponseInvalidatesLeaseBeforeSending() async throws {
         let fixture = try ClozeReviewFixture(client: client())
         defer { try? FileManager.default.removeItem(at: fixture.root) }

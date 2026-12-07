@@ -15,6 +15,7 @@ struct ClozeContextPreviewView: View {
                 if content.audioAssetID != nil { Button("Play sentence audio", systemImage: "speaker.wave.2", action: play) }
             } else {
                 Text(maskedSentence)
+                    .accessibilityLabel(maskedSentence.replacingOccurrences(of: "［　］", with: "blank"))
                 if let cue = content.cue { Text(cue).font(.caption) }
             }
             Button(revealed ? "Show front" : "Reveal answer") {
