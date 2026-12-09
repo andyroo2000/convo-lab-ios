@@ -799,7 +799,7 @@ struct StudyCard: nonisolated Codable, Identifiable, Hashable, Sendable {
                     ?? (state.queueState == "new" ? reviewedAt : nil),
                 failedAt: rating == .again ? reviewedAt : nil,
                 queueState: schedule.queueState,
-                scheduler: schedule.schedulerState,
+                scheduler: schedulerStateAfterReview(rating, schedule: schedule),
                 source: state.source
             ),
             answerAudioSource: answerAudioSource,

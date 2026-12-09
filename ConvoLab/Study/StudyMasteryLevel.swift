@@ -7,6 +7,8 @@ enum StudyMasteryLevel: String, CaseIterable, Sendable {
     case enlightened
     case burned
 
+    static let guruStabilityDays: Double = 7
+
     var rank: Int {
         Self.allCases.firstIndex(of: self) ?? 0
     }
@@ -28,7 +30,16 @@ extension StudyCard {
         return fsrsMasteryLevel
     }
 
+    func schedulerStateAfterReview(_ rating: ReviewRating, schedule: FSRSReviewSchedule) -> JSONValue {
+        let next = schedule.schedulerState
+        guard rating == .hard, fsrsMasteryLevel == .apprentice,
+              schedule.queueState == "review", case let .number(stability) = next["stability"],
+              stability >= StudyMasteryLevel.guruStabilityDays else { return next }
+        return next.replacingObjectValues(["mastery_hold": .string("apprentice")])
+    }
+
     var fsrsMasteryLevel: StudyMasteryLevel {
+        if state.scheduler?["mastery_hold"] == .string("apprentice") { return .apprentice }
         if ["new", "learning", "relearning"].contains(state.queueState) {
             return .apprentice
         }
@@ -37,7 +48,7 @@ extension StudyCard {
         case 365...: return .burned
         case 90...: return .enlightened
         case 30...: return .master
-        case 7...: return .guru
+        case StudyMasteryLevel.guruStabilityDays...: return .guru
         default: return .apprentice
         }
     }

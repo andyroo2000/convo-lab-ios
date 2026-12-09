@@ -181,43 +181,53 @@ final class StudyReviewSchedulingTests: XCTestCase {
     }
 
     func testRatingStateValidationRejectsIncompleteEngineOutput() {
-        XCTAssertThrowsError(
-            try FSRSReviewScheduler.validatedRatingStates([
-                1: "again",
-                2: "hard",
-                3: "good",
-            ])
-        ) { error in
-            XCTAssertEqual(
-                error as? FSRSReviewScheduler.InvalidRatingStatesError,
-                .init(missingGrades: [4], unexpectedGrades: [])
-            )
-            XCTAssertEqual(
-                error.localizedDescription,
-                "FSRS produced invalid rating states (missing grades: 4)."
-            )
-        }
+        assertInvalidRatingStates(
+            [1: "again", 2: "hard", 3: "good"],
+            expected: .init(missingGrades: [4], unexpectedGrades: []),
+            message: "FSRS produced invalid rating states (missing grades: 4)."
+        )
     }
 
     func testRatingStateValidationRejectsUnexpectedEngineOutput() {
-        XCTAssertThrowsError(
-            try FSRSReviewScheduler.validatedRatingStates([
-                0: "unexpected",
-                1: "again",
-                2: "hard",
-                3: "good",
-                4: "easy",
-            ])
-        ) { error in
-            XCTAssertEqual(
-                error as? FSRSReviewScheduler.InvalidRatingStatesError,
-                .init(missingGrades: [], unexpectedGrades: [0])
-            )
-            XCTAssertEqual(
-                error.localizedDescription,
-                "FSRS produced invalid rating states (unexpected grades: 0)."
-            )
+        assertInvalidRatingStates(
+            [0: "unexpected", 1: "again", 2: "hard", 3: "good", 4: "easy"],
+            expected: .init(missingGrades: [], unexpectedGrades: [0]),
+            message: "FSRS produced invalid rating states (unexpected grades: 0)."
+        )
+    }
+
+    private func assertInvalidRatingStates(
+        _ states: [Int: String],
+        expected: FSRSReviewScheduler.InvalidRatingStatesError,
+        message: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertThrowsError(try FSRSReviewScheduler.validatedRatingStates(states), file: file, line: line) { error in
+            XCTAssertEqual(error as? FSRSReviewScheduler.InvalidRatingStatesError, expected, file: file, line: line)
+            XCTAssertEqual(error.localizedDescription, message, file: file, line: line)
         }
+    }
+
+    func testHardCrossesStabilityThresholdButRequiresLaterGoodOrEasyForGuru() throws {
+        let card = makeCard(queueState: "review", scheduler: matureScheduler.replacingObjectValues([
+            "stability": .number(6.9)
+        ]))
+        let reviewedAt = try date("2026-02-22T13:01:42.000Z")
+        let scheduled = try card.reviewSchedule(.hard, at: reviewedAt)
+        let held = try card.applyingReview(.hard, at: reviewedAt)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(held.fsrsStability), 7)
+        XCTAssertEqual(held.state.dueAt, scheduled.dueAt)
+        XCTAssertEqual(held.fsrsMasteryLevel, .apprentice)
+
+        let nextReview = scheduled.dueAt
+        for rating in [ReviewRating.good, .easy] {
+            let promoted = try held.applyingReview(rating, at: nextReview)
+            XCTAssertGreaterThanOrEqual(promoted.fsrsMasteryLevel.rank, StudyMasteryLevel.guru.rank)
+            let hard = try promoted.applyingReview(.hard, at: XCTUnwrap(promoted.state.dueAt))
+            XCTAssertGreaterThanOrEqual(hard.fsrsMasteryLevel.rank, StudyMasteryLevel.guru.rank)
+        }
+        XCTAssertEqual(try held.applyingReview(.hard, at: nextReview).fsrsMasteryLevel, .apprentice)
     }
 
     private var matureScheduler: JSONValue {
