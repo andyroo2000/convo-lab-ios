@@ -123,6 +123,28 @@ final class LessonAudioUITests: XCTestCase {
     }
 
     @MainActor
+    func testFirstRotatingQuizRatingStaysSelectedUntilNextPrompt() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-test-fixture", "offline-review", "-ui-test-lesson-audio", "-ui-test-rotating-quiz"]
+        app.launch()
+        waitForCard(1, in: app)
+        for number in 2...4 {
+            app.buttons["Next"].tap()
+            waitForCard(number, in: app)
+        }
+        app.buttons["Start Quiz"].tap()
+        XCTAssertTrue(app.staticTexts["Rotating review"].waitForExistence(timeout: 5))
+        app.buttons["Reveal answer"].tap()
+        let good = app.buttons["Good"]
+        good.tap()
+        XCTAssertTrue(good.isSelected)
+        XCTAssertFalse(app.buttons["Again"].isEnabled)
+        XCTAssertTrue(app.buttons["Reveal answer"].waitForExistence(timeout: 5))
+        XCTAssertFalse(good.exists)
+        XCTAssertFalse(app.staticTexts["Rotating review"].exists)
+    }
+
+    @MainActor
     func testQuizGradeSurvivesLeavingTheApp() {
         let app = openQuizAnswer()
         app.buttons["Good"].tap()

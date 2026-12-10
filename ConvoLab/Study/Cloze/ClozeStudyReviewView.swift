@@ -43,7 +43,7 @@ struct ClozeStudyReviewView: View {
                 Text(error).font(.callout).foregroundStyle(.red)
             }
         }
-        .disabled(session.busy || recovering)
+        .disabled(session.busy || recovering || session.confirmedRating != nil)
         .task(id: card.id) { await begin() }
         .onDisappear { session.stop(); player.stop() }
         .confirmationDialog("Recover stored reviews?", isPresented: $confirmsRecovery, titleVisibility: .visible) {
@@ -91,7 +91,9 @@ struct ClozeStudyReviewView: View {
     private var grades: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 72))], spacing: 8) {
             ForEach(ReviewRating.allCases, id: \.rawValue) { rating in
-                Button(rating.rawValue.capitalized) { grade(rating) }.buttonStyle(.bordered)
+                Button(rating.rawValue.capitalized) { grade(rating) }
+                    .buttonStyle(StudyWashiGradeButtonStyle(rating: rating, selected: session.confirmedRating == rating))
+                    .accessibilityAddTraits(session.confirmedRating == rating ? .isSelected : [])
             }
         }
     }

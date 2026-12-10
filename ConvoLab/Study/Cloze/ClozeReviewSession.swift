@@ -5,6 +5,7 @@ import Foundation
 final class ClozeReviewSession {
     private(set) var prompt: ClozeFrozenPrompt?
     private(set) var busy = false
+    private(set) var confirmedRating: ReviewRating?
     private(set) var completed = false
     private(set) var completionMessage = "Review saved"
     var error: String?
@@ -18,6 +19,8 @@ final class ClozeReviewSession {
     func begin(card: StudyCard, practice: Bool, store: StudyStore, lesson: Bool = false, teaching: Bool = false) async {
         guard !busy else { return }
         busy = true
+        prompt = nil
+        confirmedRating = nil
         completed = false
         completionMessage = "Review saved"
         error = nil
@@ -48,7 +51,7 @@ final class ClozeReviewSession {
         guard revealed else { throw ClozeProjectionError.invalidEvent }
         let frozen = try currentPrompt(store: store)
         let result = try store.gradeClozeReview(targetID: frozen.targetID, rating: rating)
-        prompt = nil
+        confirmedRating = rating
         completed = true
         generation += 1
         return result
@@ -82,13 +85,14 @@ final class ClozeReviewSession {
     }
 
     func stop() {
+        confirmedRating = nil
         generation += 1
         prompt = nil
         busy = false
     }
 
     private func currentPrompt(store: StudyStore) throws -> ClozeFrozenPrompt {
-        guard accountGeneration == store.accountActivationGeneration, let prompt,
+        guard !completed, accountGeneration == store.accountActivationGeneration, let prompt,
               store.clozeStudy.outbox.state.prompts[prompt.targetID]?.event.id == prompt.event.id else {
             throw ClozeProjectionError.unavailable
         }

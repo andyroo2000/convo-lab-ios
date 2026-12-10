@@ -71,6 +71,8 @@ struct StudySessionView: View {
         _wrapUpSummary = State(initialValue: StudySessionWrapUpSummary.build(from: []))
     }
 
+    private static let gradeConfirmationDuration: Duration = .milliseconds(650)
+
     private var selectedGrade: ReviewRating? { gradeFeedback?.rating ?? store.masteryAnimation?.rating }
 
     private var card: StudyCard? {
@@ -90,6 +92,7 @@ struct StudySessionView: View {
         if mode == .lessons, allowsLessonDismissal {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Close") { dismiss() }
+                    .disabled(selectedGrade != nil)
                     .accessibilityIdentifier("StudyCloseLessonButton")
             }
         }
@@ -163,7 +166,15 @@ struct StudySessionView: View {
             practiceCompleteContent
         } else if let card, card.requiresClozeAttempt {
             ClozeStudyReviewView(store: store, player: player, card: card, practice: practiceMode, lesson: mode == .lessons) { result, rating in
+                gradeFeedback = (card, rating)
                 completeClozeReview(result, rating: rating)
+            }
+            .task(id: selectedGrade) {
+                guard selectedGrade != nil else { return }
+                do { try await Task.sleep(for: Self.gradeConfirmationDuration) } catch { return }
+                if practiceMode { clozePresentationID = UUID() }
+                gradeFeedback = nil
+                resetCardTimer()
             }
             .id("\(card.id):\(clozePresentationID)")
         } else if let card {
@@ -926,7 +937,6 @@ struct StudySessionView: View {
     private func completeClozeReview(_ result: ClozeLocalGradeResult, rating: ReviewRating) {
         if practiceMode {
             practiceCards = StudySessionPracticeQueue.applying(rating, to: practiceCards ?? [])
-            clozePresentationID = UUID()
         } else if !result.practice {
             pushUndo(.grade(eventID: result.event.attemptId, cardBefore: result.before, wasBatchRetry: false))
             reviewHistory.records.append(StudySessionReviewRecord(
@@ -934,7 +944,6 @@ struct StudySessionView: View {
                 rating: rating, durationMilliseconds: Int(cardTimer.duration(at: .now) * 1_000),
                 reviewedAt: result.event.reviewedAt ?? .now))
         }
-        resetCardTimer()
     }
 
     private func submitGrade(_ rating: ReviewRating, card: StudyCard) {
@@ -942,7 +951,7 @@ struct StudySessionView: View {
         player.stop()
         if rating == .again, practiceMode || mode == .lessons { batchRetryIDs.insert(card.id) }
         gradeFeedback = (card, rating)
-        let confirmationEnds = ContinuousClock.now + .milliseconds(650)
+        let confirmationEnds = ContinuousClock.now + Self.gradeConfirmationDuration
         let repeatingLesson = mode == .lessons && rating == .again
         if practiceMode || repeatingLesson {
             Task {
