@@ -90,6 +90,48 @@ final class JournalPracticeRequestTests: XCTestCase {
         XCTAssertEqual(model.error, "Your reply could not be saved on this device. Keep this screen open and retry.")
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.storage.directory.path))
     }
+    func testWarmupStaysSilentAndAnImmediateTapJoinsTheSamePreparation() async throws {
+        let model = await makeModel()
+        let deferred = LockedDeferredResponse()
+        let started = expectation(description: "Prepare topics once")
+        MockURLProtocol.deferredHandler = { request, completion in
+            if request.url?.path.hasSuffix("/practice") == true {
+                started.fulfill()
+                deferred.hold(completion)
+            } else {
+                completion(.failure(URLError(.notConnectedToInternet)))
+            }
+        }
+        defer { MockURLProtocol.deferredHandler = nil }
+        let warm = Task { await model.warmTopics() }
+        await fulfillment(of: [started], timeout: 3)
+        XCTAssertNil(model.session)
+        XCTAssertFalse(model.busy)
+        let tapped = expectation(description: "Learner opens the invitation")
+        let tap = Task {
+            tapped.fulfill()
+            await model.prepare()
+        }
+        await fulfillment(of: [tapped], timeout: 3)
+        XCTAssertTrue(model.sending)
+        let reply = try JSONEncoder().encode(JournalResource(data: session(version: 2)))
+        deferred.succeed(with: (HTTPURLResponse(url: URL(string: "https://journal.test")!, statusCode: 200, httpVersion: nil, headerFields: nil)!, reply))
+        await warm.value
+        await tap.value
+        XCTAssertEqual(model.session?.version, 2)
+        XCTAssertNil(model.error)
+    }
+
+    func testWarmupFailureLeavesInvitationUsable() async {
+        let model = await makeModel()
+        await model.warmTopics()
+        XCTAssertNil(model.session)
+        XCTAssertNil(model.error)
+        XCTAssertFalse(model.busy)
+        await model.prepare()
+        XCTAssertNotNil(model.error)
+    }
+
     private func makeModel() async -> PracticeModel {
         let entry = JournalEntryModel(id: entryID, store: store)
         let analysis = JournalAnalysis(id: analysisID, sourceVersion: 1, status: .ready, result: nil, error: nil, updatedAt: "")

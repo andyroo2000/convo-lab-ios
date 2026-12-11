@@ -10,6 +10,8 @@ final class PracticeModel {
     private let directory: URL
     private let persistence: PracticePersistence
     @ObservationIgnored private var saving: Task<Void, Never>?
+    @ObservationIgnored private var preparing: Task<PracticeSession, Error>?
+    private var attemptedWarmup = false
     private(set) var loaded = false
     var session: PracticeSession?
     var draft = PracticeDraft()
@@ -47,9 +49,22 @@ final class PracticeModel {
         catch { self.error = "Practice could not be opened. Your saved replies have not been changed." }
         loaded = true
     }
+    func warmTopics() async {
+        guard !Task.isCancelled, loaded, !attemptedWarmup, draft.sessionID == nil, session == nil, error == nil else { return }
+        attemptedWarmup = true
+        // The invitation stays closed until the learner explicitly opens practice.
+        _ = try? await preparedSession()
+    }
+    private func preparedSession() async throws -> PracticeSession {
+        if let preparing { return try await preparing.value }
+        let task = Task { try await service.preparePractice(entryID: entryID, analysisID: analysisID) }
+        preparing = task
+        defer { preparing = nil }
+        return try await task.value
+    }
     func prepare() async {
         guard loaded, !sending else { return }
-        await perform { try await self.service.preparePractice(entryID: self.entryID, analysisID: self.analysisID) }
+        await perform { try await self.preparedSession() }
         await portraits()
     }
     func refresh() async {
