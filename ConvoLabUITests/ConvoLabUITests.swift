@@ -170,7 +170,7 @@ final class ConvoLabUITests: XCTestCase {
     func testBracketedSentencePreviewsWithoutASeparateAnswerField() {
         let app = launchFixture("create-card-recovery", reset: true)
         openCardEditor(app, practice: "Fill in the blank")
-        let sentence = app.textFields["Sentence"]
+        let sentence = app.textFields["card-editor-sentence"]
         XCTAssertTrue(sentence.waitForExistence(timeout: 5))
         sentence.tap()
         sentence.typeText("雨が")

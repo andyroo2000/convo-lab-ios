@@ -60,6 +60,7 @@ struct CardEditorFieldSections: View {
                     .disabled(selectedRange == nil)
             }
             TextField("Sentence", text: $inputs.sentence, selection: $selection, axis: .vertical)
+                .accessibilityIdentifier("card-editor-sentence")
                 .lineLimit(2...6)
             if inputs.sentence.isEmpty || inputs.hasValidSentence {
                 Text("Put [brackets] around the part to hide.")
