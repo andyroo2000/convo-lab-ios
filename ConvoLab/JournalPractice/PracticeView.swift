@@ -6,12 +6,7 @@ struct PracticeView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        ScrollViewReader { reader in
-            practice.onChange(of: model.session?.state.turns.last?.id) {
-                guard let turns = model.session?.state.turns else { return }
-                if let target = PracticeTranscriptRow.scrollTarget(for: turns) { reader.scrollTo(target, anchor: .top) }
-            }
-        }
+        ScrollViewReader { reader in practice.modifier(PracticeReplyMotion(model: model, reader: reader)) }
     }
 
     private var practice: some View {
@@ -19,13 +14,11 @@ struct PracticeView: View {
             VStack(alignment: .leading, spacing: 26) {
                 if let session = model.session {
                     header(session.state.phase)
-                    if session.state.phase == "complete" {
-                        transcript(session.state.turns, complete: true)
-                        completion
-                    } else { content(session) }
+                    content(session)
                 }
-                PracticeStatus(model: model)
+                if model.arrival?.holding != true { PracticeStatus(model: model) }
             }.frame(maxWidth: 900).padding(.horizontal, 18).padding(.vertical, 24).frame(maxWidth: .infinity)
+                .animation(model.arrival?.lateQuestionID == nil ? nil : .easeInOut(duration: 0.30), value: model.arrival?.lateQuestionID)
         }.background(PracticeStyle.paper).navigationTitle("Practice").navigationBarTitleDisplayMode(.inline)
             .task { await model.refresh(); await model.portraits() }
             .task(id: model.session?.busy) { await model.watch() }
@@ -48,26 +41,34 @@ struct PracticeView: View {
             PracticeTopicsView(model: model, knownKanji: knownKanji) { Task { await model.send("select") } }
         }
         if session.state.phase == "explanation", let teaching = session.state.lesson?.teaching { explanation(teaching) }
-        transcript(session.state.turns)
-        if let pending = session.pendingText {
+        transcript(session.state.turns, complete: session.state.phase == "complete")
+        if let pending = session.pendingText, model.arrival == nil {
             PracticeBubble(learner: true, avatar: model.narratorAvatar) { PracticeText(text: pending, knownKanji: knownKanji, learner: true) }
         }
-        if ["explanation", "exercise", "feedback"].contains(session.state.phase) {
+        if model.arrival?.holding != true { actions(session.state.phase) }
+    }
+
+    @ViewBuilder private func actions(_ phase: String) -> some View {
+        if phase == "complete" { completion }
+        if ["explanation", "exercise", "feedback"].contains(phase) {
             PracticeActions(model: model)
             if model.showsComposer { PracticeComposerView(model: model) }
         }
     }
 
     private func transcript(_ turns: [PracticeTurn], complete: Bool = false) -> some View {
-        ForEach(PracticeTranscriptRow.rows(for: turns, complete: complete)) { row in
-            transcriptBubble(row).id(row.id)
+        let rows = PracticeTranscriptRow.rows(for: turns, complete: complete)
+        return ForEach(model.arrival?.presenting(rows) ?? rows, id: \.bubbleID) { row in
+            transcriptBubble(row).id(row.bubbleID)
+                .transition(.opacity.combined(with: .offset(y: 12)))
         }
     }
 
     private func transcriptBubble(_ row: PracticeTranscriptRow) -> some View {
         let turn = row.turn
         let learner = turn.role == "learner"
-        return PracticeBubble(learner: learner, avatar: learner ? model.narratorAvatar : model.tutorAvatar, reaction: row.reaction) {
+        return PracticeBubble(learner: learner, avatar: learner ? model.narratorAvatar : model.tutorAvatar,
+                              reaction: row.reaction, popReaction: row.popReaction, typing: row.typing) {
             VStack(alignment: .leading, spacing: 12) {
                 if let note = row.note {
                     Text(verbatim: note).font(.custom("CrimsonPro-Regular", size: 19))

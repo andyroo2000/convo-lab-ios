@@ -53,6 +53,10 @@ nonisolated struct PracticeTranscriptRow: Identifiable {
     var reaction: String?
     var note: String?
     var id: String { turn.id }
+    var presentationID: String?
+    var bubbleID: String { presentationID ?? id }
+    var typing = false
+    var popReaction = false
 
     var needsCue: Bool {
         let prompt = turn.text.trimmingCharacters(in: .whitespacesAndNewlines)

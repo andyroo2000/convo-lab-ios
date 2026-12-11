@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 
 @MainActor @Observable
 final class PracticeModel {
@@ -16,7 +17,12 @@ final class PracticeModel {
     var session: PracticeSession?
     var draft = PracticeDraft()
     var selected = Set<String>()
-    var error: String?
+    var error: String? { didSet { if error != nil { arrival = nil } } }
+    var arrival: PracticeArrival? {
+        didSet { if oldValue?.nextStep != arrival?.nextStep { schedulePresentation() } }
+    }
+    @ObservationIgnored private var presentation: Task<Void, Never>?
+    @ObservationIgnored var animatesReplies = false
     var sending = false
     var tutorAvatar: String?
     var narratorAvatar: String?
@@ -27,12 +33,12 @@ final class PracticeModel {
         directory = entry.store.storage.directory
         persistence = PracticePersistence(storage: PracticeStorage(directory: entry.store.storage.directory, entryID: entry.id, analysisID: analysis.id))
     }
-    var busy: Bool { !loaded || sending || session?.busy == true || draft.pending != nil }
+    var busy: Bool { !loaded || sending || session?.busy == true || draft.pending != nil || arrival?.holding == true }
     var step: String {
         let question = session?.state.turns.last { $0.kind == "question" }?.id ?? "teaching"
         return "\(session?.state.topicIndex ?? 0):\(question):\(asking)"
     }
-    var showsComposer: Bool { (asking || session?.state.phase == "exercise") && session?.pendingText == nil }
+    var showsComposer: Bool { (asking || session?.state.phase == "exercise") && session?.pendingText == nil && arrival?.holding != true }
     var reply: String {
         get { draft.replies[step] ?? "" }
         set { draft.replies[step] = newValue; scheduleSave() }
@@ -85,8 +91,10 @@ final class PracticeModel {
         guard let session, !busy else { return }
         let text = ["answer", "message"].contains(action) ? reply : nil
         if let text, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
-        draft.pending = PracticeRequest(requestId: UUID().uuidString.lowercased(), expectedVersion: session.version,
+        let request = PracticeRequest(requestId: UUID().uuidString.lowercased(), expectedVersion: session.version,
             action: action, text: text, topicIds: action == "select" ? session.state.topics.map(\.id).filter(selected.contains) : nil)
+        draft.pending = request
+        arrival = animatesReplies ? PracticeArrival(request, after: session.state.turns) : nil
         await submitPending()
     }
     func retry() async {
@@ -112,7 +120,7 @@ final class PracticeModel {
         sending = true; error = nil
         defer { sending = false }
         do { await accept(try await work()) }
-        catch is CancellationError { }
+        catch is CancellationError { arrival = nil }
         catch { await rejected(error) }
     }
     private func rejected(_ failure: Error) async {
@@ -124,9 +132,26 @@ final class PracticeModel {
         if error == nil { error = failure.localizedDescription }
     }
     private func accept(_ value: PracticeSession) async {
-        if value.version >= (session?.version ?? 0) { session = value; draft.sessionID = value.id }
+        if value.version >= (session?.version ?? 0) {
+            arrival = arrival?.receiving(value)
+            session = value
+            draft.sessionID = value.id
+        } else { arrival = nil }
         // A replay may return an older version; its acknowledged request must still be cleared on disk.
         await flush()
+    }
+    // A server response can win the race with the first render. Drive deadlines from
+    // the local send and response, without relying on SwiftUI observing every phase.
+    private func schedulePresentation() {
+        presentation?.cancel()
+        guard let step = arrival?.nextStep else { return }
+        presentation = Task { [weak self] in
+            do { try await Task.sleep(until: step.instant, clock: .continuous) }
+            catch { return }
+            guard !Task.isCancelled else { return }
+            let duration = step.phase == .typing ? 0.18 : 0.30
+            withAnimation(.easeInOut(duration: duration)) { self?.arrival?.advance(step) }
+        }
     }
     private func scheduleSave() {
         saving?.cancel()

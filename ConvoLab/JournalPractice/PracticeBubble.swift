@@ -4,17 +4,23 @@ struct PracticeBubble<Content: View>: View {
     var learner = false
     let avatar: String?
     var reaction: String?
+    var popReaction = false
+    var typing = false
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
             if !learner { portrait }
             VStack(alignment: .leading, spacing: -21) {
-                content().frame(maxWidth: .infinity, alignment: .leading).padding(18)
+                VStack(alignment: .leading, spacing: 0) {
+                    if typing { PracticeTypingDots() }
+                    else { content().frame(maxWidth: .infinity, alignment: .leading) }
+                }.padding(18)
                     .padding(.bottom, reaction == nil ? 0 : 6)
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
                     .background(learner ? PracticeStyle.green : PracticeStyle.blue, in: PracticeBubbleShape(right: learner))
                     .overlay { PracticeBubbleShape(right: learner).stroke(learner ? PracticeStyle.greenBorder : PracticeStyle.blueBorder) }
-                if let reaction { reactionBadge(reaction).padding(.leading, 9) }
+                if let reaction { reactionBadge(reaction).modifier(PracticeBadgePop(animate: popReaction)).padding(.leading, 9) }
             }
             if learner { portrait }
         }

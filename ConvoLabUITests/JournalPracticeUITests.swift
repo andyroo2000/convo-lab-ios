@@ -60,7 +60,7 @@ final class JournalPracticeUITests: XCTestCase {
         XCTAssertLessThan(reaction.frame.midX, app.frame.midX)
         XCTAssertFalse(app.staticTexts["いいですね！"].exists)
         XCTAssertFalse(app.textViews["正解！"].exists)
-        XCTAssertTrue(app.textViews["Describe yesterday’s dinner."].exists)
+        XCTAssertTrue(app.textViews["Describe yesterday’s dinner."].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Another example, please"].exists)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Journal practice reaction"
