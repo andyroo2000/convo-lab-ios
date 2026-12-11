@@ -11,6 +11,7 @@ final class JournalPracticeUITests: XCTestCase {
         XCTAssertEqual(answer.value as? String, "おもしろいでした")
         tap(app.buttons["Submit answer"].firstMatch, in: app)
         tap(app.buttons["Say something else"], in: app)
+        XCTAssertFalse(app.staticTexts["Correct. いいですね！"].exists)
         let message = app.textViews["Your message"]
         tap(message, in: app)
         message.typeText("doushite")
@@ -29,16 +30,35 @@ final class JournalPracticeUITests: XCTestCase {
 
     @MainActor
     func testReviewedMatchShowsConfirmationAndNextQuestionTogether() {
+        let app = submitAcceptedAnswer("omoshirokattadesu")
+        XCTAssertTrue(app.staticTexts["かったです marks the polite past."].exists)
+        tap(app.buttons["Let’s move on"], in: app)
+        XCTAssertTrue(app.staticTexts["Practice finished"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testAcceptedVariationShowsReactionWithoutNote() {
+        let app = submitAcceptedAnswer("omoshirokatta")
+        XCTAssertFalse(app.staticTexts["かったです marks the polite past."].exists)
+    }
+
+    @MainActor private func submitAcceptedAnswer(_ romanized: String) -> XCUIApplication {
         let app = startExercise()
         let answer = app.textViews["Your answer"]
         tap(answer, in: app)
-        answer.typeText("omoshirokattadesu")
+        answer.typeText(romanized)
         tap(app.buttons["Submit answer"].firstMatch, in: app)
-        XCTAssertTrue(app.textViews["正解！"].waitForExistence(timeout: 8))
+        let reaction = app.staticTexts["Correct. いいですね！"]
+        XCTAssertTrue(reaction.waitForExistence(timeout: 8))
+        XCTAssertTrue(reaction.isHittable)
+        XCTAssertFalse(app.textViews["正解！"].exists)
         XCTAssertTrue(app.textViews["Describe yesterday’s dinner."].exists)
         XCTAssertFalse(app.buttons["Another example, please"].exists)
-        tap(app.buttons["Let’s move on"], in: app)
-        XCTAssertTrue(app.staticTexts["Practice finished"].waitForExistence(timeout: 5))
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Journal practice reaction"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        return app
     }
 
     @MainActor private func startExercise() -> XCUIApplication {

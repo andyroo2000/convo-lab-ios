@@ -47,13 +47,8 @@ struct PracticeView: View {
             PracticeTopicsView(model: model, knownKanji: knownKanji) { Task { await model.send("select") } }
         }
         if session.state.phase == "explanation", let teaching = session.state.lesson?.teaching { explanation(teaching) }
-        ForEach(session.state.turns) { turn in
-            PracticeBubble(learner: turn.role == "learner", avatar: turn.role == "learner" ? model.narratorAvatar : model.tutorAvatar) {
-                VStack(alignment: .leading, spacing: 16) {
-                    PracticeText(text: turn.text, knownKanji: knownKanji, learner: turn.role == "learner", segments: turn.segments)
-                    PracticeExamples(blocks: turn.blocks, knownKanji: knownKanji)
-                }
-            }.id(turn.id)
+        ForEach(PracticeTranscriptRow.rows(for: session.state.turns)) { row in
+            transcriptBubble(row).id(row.id)
         }
         if let pending = session.pendingText {
             PracticeBubble(learner: true, avatar: model.narratorAvatar) { PracticeText(text: pending, knownKanji: knownKanji, learner: true) }
@@ -61,6 +56,21 @@ struct PracticeView: View {
         if ["explanation", "exercise", "feedback"].contains(session.state.phase) {
             PracticeActions(model: model)
             if model.showsComposer { PracticeComposerView(model: model) }
+        }
+    }
+
+    private func transcriptBubble(_ row: PracticeTranscriptRow) -> some View {
+        let turn = row.turn
+        let learner = turn.role == "learner"
+        return PracticeBubble(learner: learner, avatar: learner ? model.narratorAvatar : model.tutorAvatar, isCorrect: row.receipt != nil) {
+            VStack(alignment: .leading, spacing: 12) {
+                PracticeText(text: turn.text, knownKanji: knownKanji, learner: learner, segments: turn.segments)
+                if !turn.blocks.isEmpty { PracticeExamples(blocks: turn.blocks, knownKanji: knownKanji) }
+                if let note = row.note {
+                    Rectangle().fill(PracticeStyle.greenBorder).frame(height: 1).accessibilityHidden(true)
+                    Text(verbatim: note).font(.custom("CrimsonPro-Regular", size: 19)).foregroundStyle(PracticeStyle.feedback)
+                }
+            }
         }
     }
 
