@@ -32,6 +32,32 @@ nonisolated struct PracticeTurn: Codable, Sendable, Identifiable {
     let text: String
     let blocks: [PracticeBlock]
     let segments: [JournalSegment]
+    var reinforcement: String?
+}
+
+/// Pair adjacent receipts for display only. Keep the wire turns intact for session actions.
+nonisolated struct PracticeTranscriptRow: Identifiable {
+    let turn: PracticeTurn
+    let receipt: PracticeTurn?
+
+    // The scroll reader targets the receipt as soon as a correct answer arrives.
+    var id: String { receipt?.id ?? turn.id }
+    var note: String? {
+        guard let text = receipt?.reinforcement?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty else { return nil }
+        return text
+    }
+
+    static func rows(for turns: [PracticeTurn]) -> [Self] {
+        var remaining = turns[...]
+        var rows: [Self] = []
+        while let turn = remaining.popFirst() {
+            let paired = turn.role == "learner" && turn.kind == "answer"
+                && remaining.first?.role == "tutor" && remaining.first?.kind == "correct"
+            rows.append(Self(turn: turn, receipt: paired ? remaining.popFirst() : nil))
+        }
+        return rows
+    }
 }
 nonisolated struct PracticeState: Codable, Sendable {
     let phase: String
