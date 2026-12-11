@@ -1,112 +1,146 @@
 import SwiftUI
 
-struct CardEditorStandardFields: View {
+struct CardEditorFieldSections: View {
     @Binding var draft: StudyCardDraft
-    let creationKind: StudyCardCreationKind
-    let isNewCard: Bool
+    @Binding var inputs: CardEditorInputs
+    let kind: StudyCardCreationKind
+    @State private var selection: TextSelection?
 
     var body: some View {
-        Group {
-            if draft.isAudioLedPrompt {
-                Section("Prompt") {
-                    Label(
-                        creationKind == .audioRecognition && isNewCard
-                            ? "This card uses generated audio as the prompt."
-                            : "This card uses its existing audio or image as the prompt.",
-                        systemImage: "play.rectangle"
-                    )
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                }
-            } else {
-                Section("Prompt") {
-                    TextField("Japanese prompt", text: $draft.cueText, axis: .vertical)
-                    TextField(
-                        "Prompt reading (optional)",
-                        text: $draft.cueReading,
-                        axis: .vertical
-                    )
-                    TextField(
-                        "Prompt hint (optional)",
-                        text: $draft.cueMeaning,
-                        axis: .vertical
-                    )
-                }
+        Section {
+            switch kind {
+            case .cloze:
+                sentence
+                field("Hint", placeholder: "Optional", text: $inputs.clozeHint)
+            case .productionImage:
+                field("Front hint", placeholder: "Leave blank for image only", text: $inputs.image.text)
+                japaneseAnswer
+            case .productionText:
+                field("Prompt", placeholder: "Use the meaning", text: $inputs.recall.text)
+                japaneseAnswer
+            case .textRecognition, .audioRecognition:
+                japaneseAnswer
             }
-            Section("Answer") {
-                TextField(
-                    "Japanese answer",
-                    text: $draft.answerExpression,
-                    axis: .vertical
-                )
-                TextField(
-                    "Answer reading (optional)",
-                    text: $draft.answerReading,
-                    axis: .vertical
-                )
-                TextField(
-                    "Meaning (optional)",
-                    text: $draft.answerMeaning,
-                    axis: .vertical
-                )
-                .lineLimit(2...6)
+
+            field("Reading", placeholder: "Optional · 傘[かさ]", text: $draft.answerReading)
+            field("Meaning", placeholder: "Meaning (optional)", text: $draft.answerMeaning)
                 .accessibilityIdentifier("card-editor-answer-meaning")
-                TextField(
-                    "Japanese example (optional)",
-                    text: $draft.sentenceJapanese,
-                    axis: .vertical
-                )
+            field("Notes", placeholder: "Optional", text: $draft.notes)
+        }
+    }
+
+    private var japaneseAnswer: some View {
+        field(japaneseLabel, placeholder: "Japanese answer", text: $draft.answerExpression)
+    }
+
+    private var japaneseLabel: String {
+        switch kind {
+        case .textRecognition: "Japanese"
+        case .audioRecognition: "Transcript"
+        default: "Japanese answer"
+        }
+    }
+
+    private func field(_ label: String, placeholder: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label).font(.subheadline.weight(.medium))
+            TextField(placeholder, text: text, axis: .vertical)
+                .lineLimit(1...6)
+        }
+    }
+
+    private var sentence: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text("Sentence").font(.subheadline.weight(.medium))
+                Spacer()
+                Button("Bracket selection", action: bracketSelection)
+                    .font(.subheadline)
+                    .buttonStyle(.borderless)
+                    .disabled(selectedRange == nil)
+            }
+            TextField("Sentence", text: $inputs.sentence, selection: $selection, axis: .vertical)
                 .lineLimit(2...6)
-                TextField(
-                    "English example (optional)",
-                    text: $draft.sentenceEnglish,
-                    axis: .vertical
-                )
-                .lineLimit(2...6)
+            if inputs.sentence.isEmpty || inputs.hasValidSentence {
+                Text("Put [brackets] around the part to hide.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else {
+                Text("Mark at least one word with a complete pair of brackets.")
+                    .font(.footnote).foregroundStyle(.red)
             }
         }
     }
+
+    private var selectedRange: Range<String.Index>? {
+        guard case let .selection(range) = selection?.indices, !range.isEmpty,
+              range.upperBound <= inputs.sentence.endIndex else { return nil }
+        let target = inputs.sentence[range]
+        guard String(target).nilIfTrimmedEmpty != nil, !target.contains("["), !target.contains("]")
+        else { return nil }
+        return range
+    }
+
+    private func bracketSelection() {
+        guard let range = selectedRange else { return }
+        let target = inputs.sentence[range]
+        selection = nil
+        inputs.sentence.replaceSubrange(range, with: "[\(target)]")
+    }
 }
 
-struct CardEditorClozeFields: View {
+struct CardEditorOptions: View {
     @Binding var draft: StudyCardDraft
+    @Binding var inputs: CardEditorInputs
+    let kind: StudyCardCreationKind
 
     var body: some View {
-        Group {
-            Section("Prompt") {
-                TextField("Cloze text", text: $draft.cueText, axis: .vertical)
-                    .lineLimit(2...6)
-                Text("Use Anki-style markup, for example: 毎日{{c1::勉強する}}。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                if !draft.cueText.isEmpty, !draft.hasCanonicalClozeMarkup {
-                    Text("Add a cloze marker such as {{c1::answer}} before saving.")
-                        .font(.footnote)
-                        .foregroundStyle(.red)
+        Section {
+            if kind != .cloze, kind != .audioRecognition {
+                DisclosureGroup("Front options") {
+                    switch kind {
+                    case .textRecognition:
+                        TextField("Custom front", text: $inputs.read.text, axis: .vertical)
+                        promptDetails($inputs.read)
+                    case .productionText:
+                        promptDetails($inputs.recall)
+                    case .productionImage:
+                        imageOptions
+                    default:
+                        EmptyView()
+                    }
                 }
-                TextField("Hint (optional)", text: $draft.cueMeaning, axis: .vertical)
             }
-            Section("Answer") {
-                TextField(
-                    "Restored sentence",
-                    text: $draft.answerExpression,
-                    axis: .vertical
-                )
-                .lineLimit(2...6)
-                TextField(
-                    "Sentence with furigana (optional)",
-                    text: $draft.answerReading,
-                    axis: .vertical
-                )
-                .lineLimit(2...6)
-                TextField(
-                    "Meaning (optional)",
-                    text: $draft.answerMeaning,
-                    axis: .vertical
-                )
-                .lineLimit(2...6)
-                .accessibilityIdentifier("card-editor-answer-meaning")
+            if kind != .cloze {
+                DisclosureGroup(hasExample ? "Edit example" : "Add example") {
+                    TextField("Japanese example", text: $draft.sentenceJapanese, axis: .vertical)
+                    TextField("English example", text: $draft.sentenceEnglish, axis: .vertical)
+                }
             }
+        }
+    }
+
+    private var hasExample: Bool {
+        !draft.sentenceJapanese.isEmpty || !draft.sentenceEnglish.isEmpty
+    }
+
+    @ViewBuilder
+    private func promptDetails(_ prompt: Binding<CardEditorInputs.Prompt>) -> some View {
+        TextField("Front reading", text: prompt.reading, axis: .vertical)
+        TextField("Front hint", text: prompt.hint, axis: .vertical)
+    }
+
+    @ViewBuilder
+    private var imageOptions: some View {
+        if inputs.image.hint.isEmpty || StudyCardPresentation.visualLabels.contains(inputs.image.hint) {
+            Picker("Part of speech", selection: $inputs.image.hint) {
+                Text("None").tag("")
+                ForEach(StudyCardPresentation.visualLabels, id: \.self) { Text($0).tag($0) }
+            }
+        } else {
+            TextField("Additional hint", text: $inputs.image.hint, axis: .vertical)
+        }
+        if !inputs.image.reading.isEmpty {
+            TextField("Front reading", text: $inputs.image.reading, axis: .vertical)
         }
     }
 }

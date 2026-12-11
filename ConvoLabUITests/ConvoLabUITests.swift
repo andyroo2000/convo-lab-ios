@@ -167,20 +167,41 @@ final class ConvoLabUITests: XCTestCase {
     }
 
     @MainActor
-    private func prepareFailingAudioRecognitionDraft(_ app: XCUIApplication) {
+    func testBracketedSentencePreviewsWithoutASeparateAnswerField() {
+        let app = launchFixture("create-card-recovery", reset: true)
+        openCardEditor(app, practice: "Fill in the blank")
+        let sentence = app.textFields["Sentence"]
+        XCTAssertTrue(sentence.waitForExistence(timeout: 5))
+        sentence.tap()
+        sentence.typeText("雨が")
+        XCTAssertFalse(app.buttons["Save"].isEnabled)
+        sentence.typeText("[降る]。")
+        XCTAssertTrue(app.buttons["Save"].isEnabled)
+        XCTAssertFalse(app.textFields["Restored sentence"].exists)
+        app.swipeUp()
+        XCTAssertTrue(app.staticTexts["Front of card"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func openCardEditor(_ app: XCUIApplication, practice: String) {
         let create = app.buttons["Create Card"]
         XCTAssertTrue(create.waitForExistence(timeout: 5))
         create.tap()
         let cardType = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label CONTAINS %@", "Text recognition")
+            NSPredicate(format: "identifier == %@", "card-editor-practice")
         ).firstMatch
         XCTAssertTrue(cardType.waitForExistence(timeout: 5))
         cardType.tap()
-        let audioRecognition = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label == %@", "Audio recognition")
+        let option = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@", practice)
         ).firstMatch
-        XCTAssertTrue(waitForHittable(audioRecognition, timeout: 20))
-        audioRecognition.tap()
+        XCTAssertTrue(waitForHittable(option, timeout: 20))
+        option.tap()
+    }
+
+    @MainActor
+    private func prepareFailingAudioRecognitionDraft(_ app: XCUIApplication) {
+        openCardEditor(app, practice: "Listen")
         let answer = app.textFields["Japanese answer"]
         XCTAssertTrue(answer.waitForExistence(timeout: 5))
         answer.tap()

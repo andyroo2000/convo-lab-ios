@@ -18,6 +18,7 @@ struct CardEditorView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var draft: StudyCardDraft
+    @State private var inputs: CardEditorInputs
     @State private var clientDraftID: String
     @State private var creationKind: StudyCardCreationKind
     @State private var previewAudio: JSONValue?
@@ -74,14 +75,14 @@ struct CardEditorView: View {
         )
         let requestedCreationKind = serverDraft?.creationKind
             ?? initialCreationKind
-            ?? .textRecognition
+            ?? .practice(for: resolvedInitialDraft)
         let resolvedCreationKind = Self.resolveCreationKind(
             requestedCreationKind,
             isEditingExistingCard: card != nil,
             preservesDraftKind: serverDraft != nil || initialDraft != nil,
             advertisedCreationKinds: advertisedCreationKinds
         )
-        if card == nil, serverDraft == nil {
+        if card == nil, serverDraft == nil, initialDraft == nil {
             resolvedInitialDraft.cardType = resolvedCreationKind.cardType
             resolvedInitialDraft.isAudioLedPrompt = resolvedCreationKind == .audioRecognition
             resolvedInitialDraft.isMediaLedPrompt = [.audioRecognition, .productionImage]
@@ -89,6 +90,7 @@ struct CardEditorView: View {
             resolvedInitialDraft.imagePlacement = resolvedCreationKind.defaultImagePlacement
         }
         _draft = State(initialValue: resolvedInitialDraft)
+        _inputs = State(initialValue: CardEditorInputs(draft: resolvedInitialDraft, kind: resolvedCreationKind))
         _clientDraftID = State(
             initialValue: serverDraft?.id
                 ?? initialClientDraftID
@@ -146,105 +148,25 @@ struct CardEditorView: View {
         NavigationStack {
             Form {
                 Group {
-                    if card == nil {
-                        Section("Card type") {
-                            Picker("Card type", selection: $creationKind) {
-                                ForEach(availableCreationKinds) { kind in
-                                    Text(kind.title).tag(kind)
-                                }
-                            }
-                            .disabled(serverDraft != nil)
-                            .onChange(of: creationKind) { _, kind in
-                                applyCreationKind(kind)
-                            }
-                            if serverDraft == nil,
-                               [.audioRecognition, .productionImage].contains(creationKind)
-                            {
-                                Label(
-                                    "This mode uses learning-os to prepare generated media before you create the card.",
-                                    systemImage: "network"
-                                )
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-
-                    if card == nil, serverDraft == nil {
-                        Section("Source and priority") {
-                            StudyBookSourceFields(store: store, source: $draft.bookSource)
-                            Toggle("Learn soon", isOn: Binding(get: { draft.learnSoon ?? false }, set: { draft.learnSoon = $0 }))
-                        }
-                        .task { await store.refreshPiles() }
-                    }
-
-                    if draft.cardType == .cloze {
-                        CardEditorClozeFields(draft: $draft)
-                    } else {
-                        CardEditorStandardFields(
-                            draft: $draft,
-                            creationKind: creationKind,
-                            isNewCard: card == nil
+                    practiceSection
+                    CardEditorFieldSections(draft: $draft, inputs: $inputs, kind: creationKind)
+                    if shouldShowPreview {
+                        CardEditorFrontPreview(
+                            store: store, player: player, card: card, draft: preparedDraft, kind: creationKind,
+                            stagedImage: draft.imagePlacement.includesPrompt ? stagedPhotoPreview : nil,
+                            audioURL: answerAudioLocalURL, trackID: answerAudioTrackID
                         )
                     }
-
-                    CardEditorImageSection(
-                        draft: $draft,
-                        selectedPhotoItem: $selectedPhotoItem,
-                        stagedPhotoPreview: stagedPhotoPreview,
-                        hasStagedPhoto: stagedPhotoData != nil,
-                        promptImagePreview: promptImagePreview,
-                        answerImagePreview: answerImagePreview,
-                        promptImageLocalURL: promptImageLocalURL,
-                        answerImageLocalURL: answerImageLocalURL,
-                        hasExistingMediaTarget: card != nil || serverDraft != nil,
-                        showsMissingCurrentImage: card != nil,
-                        supportsUserPhoto: supportsUserPhoto,
-                        creationKind: creationKind,
-                        maximumPromptCharacters: store.capabilities.cardAuthoring.limits
-                            .imagePromptCharacters,
-                        availablePlacements: availableImagePlacements,
-                        isRegeneratingImage: isRegeneratingImage,
-                        isBusy: isBusy,
-                        onStagePhoto: stagePhoto,
-                        onPhotoLoadError: {
-                            errorMessage = "The selected photo could not be loaded."
-                        },
-                        onRemovePhoto: {
-                            stagedPhotoData = nil
-                            stagedPhotoPreview = nil
-                            selectedPhotoItem = nil
-                        },
-                        onTakePhoto: { showingCamera = true },
-                        onPlacementChange: applyImagePlacementPreview,
-                        onRegenerate: {
-                            if draft.hasIndependentFaceImages {
-                                independentImageAction = .regenerate
-                            } else {
-                                startImageRegeneration()
+                    CardEditorOptions(draft: $draft, inputs: $inputs, kind: creationKind)
+                    mediaSection
+                    if card == nil, serverDraft == nil {
+                        Section {
+                            DisclosureGroup("Source and priority") {
+                                StudyBookSourceFields(store: store, source: $draft.bookSource)
+                                Toggle("Learn soon", isOn: Binding(get: { draft.learnSoon ?? false }, set: { draft.learnSoon = $0 }))
                             }
                         }
-                    )
-                    CardEditorAnswerAudioSection(
-                        draft: $draft,
-                        player: player,
-                        answerAudioLocalURL: answerAudioLocalURL,
-                        answerAudioTrackID: answerAudioTrackID,
-                        hasExistingMediaTarget: card != nil || serverDraft != nil,
-                        creationKind: creationKind,
-                        isRegeneratingAudio: isRegeneratingAudio,
-                        isBusy: isBusy,
-                        onRegenerate: {
-                            audioRegenerationTask?.cancel()
-                            audioRegenerationTask = Task {
-                                await regenerateAnswerAudio()
-                            }
-                        }
-                    )
-
-                    Section("Notes") {
-                        TextField("Notes (optional)", text: $draft.notes, axis: .vertical)
-                            .lineLimit(2...6)
+                        .task { await store.refreshPiles() }
                     }
 
                     if let card {
@@ -262,7 +184,7 @@ struct CardEditorView: View {
                         }
                     }
                 }
-                .disabled(isDraftCommitPending)
+                .disabled(isDraftCommitPending || createdPhotoTarget != nil || isSaving)
 
                 if card?.rawMediaURLs.isEmpty == false {
                     Section {
@@ -329,7 +251,7 @@ struct CardEditorView: View {
                             Task { await save() }
                         }
                     }
-                    .disabled(!draft.isValid(for: creationKind) || isBusy)
+                    .disabled(!canSave || isBusy)
                 }
             }
             .task(id: card?.id) {
@@ -392,6 +314,125 @@ struct CardEditorView: View {
         }
     }
 
+    private var practiceSection: some View {
+        Section {
+            if card != nil || serverDraft != nil {
+                LabeledContent("Practice", value: creationKind.editorTitle)
+            } else {
+                Picker("Practice", selection: $creationKind) {
+                    ForEach(availableCreationKinds) { kind in
+                        Text(kind.editorTitle).tag(kind)
+                    }
+                }
+                .accessibilityIdentifier("card-editor-practice")
+                .onChange(of: creationKind) { old, kind in
+                    inputs.switchPractice(from: old, to: kind, draft: &draft)
+                    if stagedPhotoData != nil, draft.imagePlacement == .none {
+                        draft.imagePlacement = .answer
+                    }
+                }
+            }
+        }
+    }
+
+    private var preparedDraft: StudyCardDraft {
+        inputs.prepared(draft, kind: creationKind)
+    }
+
+    private var shouldShowPreview: Bool {
+        if creationKind == .cloze { return inputs.hasValidSentence }
+        return preparedDraft.isValid || creationKind == .audioRecognition || creationKind == .productionImage
+    }
+
+    private var canSave: Bool {
+        guard stagedPhotoData == nil || (supportsUserPhoto && draft.imagePlacement != .none) else { return false }
+        if card == nil, serverDraft == nil {
+            return preparedDraft.isValid(for: creationKind, hasStagedPhoto: stagedPhotoData != nil)
+        }
+        if creationKind == .productionImage, preparedDraft.cueText.nilIfTrimmedEmpty == nil {
+            return preparedDraft.isValid && draft.hasImage && draft.imagePlacement.includesPrompt
+        }
+        return preparedDraft.isValid
+    }
+
+    private var mediaSection: some View {
+        Section {
+            if creationKind == .productionImage, card == nil, serverDraft == nil {
+                imageControls
+            } else {
+                DisclosureGroup("Image") { imageControls }
+            }
+            DisclosureGroup(creationKind == .audioRecognition ? "Audio" : "Answer audio") {
+                audioControls
+            }
+            if !supportsUserPhoto, stagedPhotoData != nil {
+                Text("Remove the selected photo or switch practice modes to keep it.")
+                Button("Remove Selected Photo", role: .destructive) { removePhoto() }
+            }
+        }
+    }
+
+    private func removePhoto() {
+        stagedPhotoData = nil
+        stagedPhotoPreview = nil
+        selectedPhotoItem = nil
+    }
+
+    private var imageControls: some View {
+        CardEditorImageSection(
+            draft: $draft,
+            selectedPhotoItem: $selectedPhotoItem,
+            stagedPhotoPreview: stagedPhotoPreview,
+            hasStagedPhoto: stagedPhotoData != nil,
+            promptImagePreview: promptImagePreview,
+            answerImagePreview: answerImagePreview,
+            promptImageLocalURL: promptImageLocalURL,
+            answerImageLocalURL: answerImageLocalURL,
+            hasExistingMediaTarget: card != nil || serverDraft != nil,
+            showsMissingCurrentImage: card != nil,
+            supportsUserPhoto: supportsUserPhoto,
+            creationKind: creationKind,
+            maximumPromptCharacters: store.capabilities.cardAuthoring.limits
+                .imagePromptCharacters,
+            availablePlacements: availableImagePlacements,
+            isRegeneratingImage: isRegeneratingImage,
+            isBusy: isBusy,
+            onStagePhoto: stagePhoto,
+            onPhotoLoadError: {
+                errorMessage = "The selected photo could not be loaded."
+            },
+            onRemovePhoto: removePhoto,
+            onTakePhoto: { showingCamera = true },
+            onPlacementChange: applyImagePlacementPreview,
+            onRegenerate: {
+                if draft.hasIndependentFaceImages {
+                    independentImageAction = .regenerate
+                } else {
+                    startImageRegeneration()
+                }
+            }
+        )
+    }
+
+    private var audioControls: some View {
+        CardEditorAnswerAudioSection(
+            draft: $draft,
+            player: player,
+            answerAudioLocalURL: answerAudioLocalURL,
+            answerAudioTrackID: answerAudioTrackID,
+            hasExistingMediaTarget: card != nil || serverDraft != nil,
+            creationKind: creationKind,
+            isRegeneratingAudio: isRegeneratingAudio,
+            isBusy: isBusy,
+            onRegenerate: {
+                audioRegenerationTask?.cancel()
+                audioRegenerationTask = Task {
+                    await regenerateAnswerAudio()
+                }
+            }
+        )
+    }
+
     private var availableCreationKinds: [StudyCardCreationKind] {
         let advertised = store.capabilities.cardAuthoring.creationKinds.compactMap(
             StudyCardCreationKind.init(rawValue:)
@@ -403,7 +444,11 @@ struct CardEditorView: View {
         let advertised = store.capabilities.cardAuthoring.imagePlacements.compactMap(
             StudyCardDraft.ImagePlacement.init(rawValue:)
         )
-        return advertised.isEmpty ? StudyCardDraft.ImagePlacement.allCases : advertised
+        let choices = advertised.isEmpty ? StudyCardDraft.ImagePlacement.allCases : advertised
+        if creationKind == .productionImage, card == nil, serverDraft == nil {
+            return choices.filter(\.includesPrompt)
+        }
+        return choices
     }
 
     private var isBusy: Bool {
@@ -438,33 +483,16 @@ struct CardEditorView: View {
     }
 
     private var saveButtonTitle: String {
+        if createdPhotoTarget != nil { return "Retry Upload" }
         if serverDraft != nil {
             return "Create Card"
         }
-        if [.audioRecognition, .productionImage].contains(creationKind) {
+        if card == nil, creationKind.needsPreparation(hasPhoto: stagedPhotoData != nil) {
             return "Prepare"
         }
         return "Save"
     }
 
-    private func applyCreationKind(_ kind: StudyCardCreationKind) {
-        draft.cardType = kind.cardType
-        draft.isAudioLedPrompt = kind == .audioRecognition
-        draft.isMediaLedPrompt = kind == .audioRecognition || kind == .productionImage
-        draft.imagePlacement = kind.defaultImagePlacement
-        if kind.defaultImagePlacement == .none {
-            draft.imagePrompt = ""
-            draft.currentImage = nil
-        }
-        previewAudio = nil
-        previewAudioRole = nil
-        previewImage = nil
-        answerAudioLocalURL = nil
-        promptImageLocalURL = nil
-        answerImageLocalURL = nil
-        promptImagePreview = nil
-        answerImagePreview = nil
-    }
     private func save() async {
         isSaving = true
         defer { isSaving = false }
@@ -482,7 +510,8 @@ struct CardEditorView: View {
             }
             dismiss()
         } catch {
-            errorMessage = error.localizedDescription
+            let prefix = createdPhotoTarget == nil ? "" : "Card saved. Photo upload failed. "
+            errorMessage = prefix + error.localizedDescription
         }
     }
 
@@ -490,7 +519,7 @@ struct CardEditorView: View {
         var didCreateCard = false
         var photoTarget = createdPhotoTarget
         if let card {
-            try await store.updateCard(card, draft: draft)
+            try await store.updateCard(card, draft: preparedDraft)
             photoTarget = card
         } else if createdPhotoTarget != nil {
             // Card creation already succeeded on an earlier save attempt.
@@ -499,20 +528,20 @@ struct CardEditorView: View {
         } else if let serverDraft {
             try await store.createCard(
                 from: serverDraft,
-                draft: draft,
+                draft: preparedDraft,
                 previewAudio: previewAudio,
                 previewAudioRole: previewAudioRole,
                 previewImage: previewImage
             )
             didCreateCard = true
-        } else if [.audioRecognition, .productionImage].contains(creationKind) {
+        } else if creationKind.needsPreparation(hasPhoto: stagedPhotoData != nil) {
             try await store.queueManualDraft(
                 creationKind: creationKind,
-                draft: draft,
+                draft: preparedDraft,
                 id: clientDraftID
             )
         } else {
-            photoTarget = try await store.createCard(draft)
+            photoTarget = try await store.createCard(preparedDraft)
             createdPhotoTarget = photoTarget
             didCreateCard = true
         }
@@ -520,9 +549,7 @@ struct CardEditorView: View {
     }
 
     private var supportsUserPhoto: Bool {
-        serverDraft == nil
-            && (card != nil
-                || ![.audioRecognition, .productionImage].contains(creationKind))
+        serverDraft == nil && (card != nil || creationKind != .audioRecognition)
     }
 
     private func stagePhoto(_ image: UIImage) {
@@ -672,7 +699,7 @@ struct CardEditorView: View {
             if let serverDraft {
                 let result = try await store.generateManualDraftPreviewAudio(
                     serverDraft,
-                    draft: draft,
+                    draft: preparedDraft,
                     previewImage: previewImage
                 )
                 try Task.checkCancellation()
@@ -725,7 +752,7 @@ struct CardEditorView: View {
     ) async throws {
         let result = try await store.generateManualDraftPreviewImage(
             serverDraft,
-            draft: draft,
+            draft: preparedDraft,
             previewAudio: previewAudio,
             previewAudioRole: previewAudioRole
         )

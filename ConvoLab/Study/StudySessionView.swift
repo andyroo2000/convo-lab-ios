@@ -745,23 +745,9 @@ struct StudySessionView: View {
 
     @ViewBuilder
     private func promptFace(_ face: StudyCardPresentation.Face) -> some View {
-        VStack(spacing: 18) {
-            if let imageURL = face.imageURL {
-                StudyCardImage(remoteURL: imageURL, accessibilityLabel: face.supportingText ?? "Study prompt image", store: store)
-            }
+        StudyPromptFace(face: face, store: store) {
             if face.isMediaLed, let recording = promptRecording {
                 promptReplay(recording)
-            } else {
-                if let heading = face.heading {
-                    StudyReadingHeading(text: heading, knownKanji: store.knownKanji)
-                }
-                if let supportingText = face.supportingText {
-                    Text(supportingText)
-                        .font(.custom("CrimsonPro-Regular", size: 24, relativeTo: .title2))
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .foregroundStyle(StudyWashiStyle.ink)
-                }
             }
         }
     }
