@@ -28,7 +28,13 @@ struct PracticeInvitation: View {
                 } else { Button("Open practice") { opened = true }.buttonStyle(PracticeButtonStyle()) }
             }
             PracticeStatus(model: model)
-        }.task { await model.restore(); await model.refresh(); await model.portraits() }
+        }.task {
+            await model.restore()
+            await model.refresh()
+            async let warm: Void = model.warmTopics()
+            await model.portraits()
+            await warm
+        }
             .task(id: "\(opened):\(model.session?.busy == true)") { if !opened { await model.watch() } }
             .onDisappear { Task { await model.flush() } }
             .navigationDestination(isPresented: $opened) { PracticeView(model: model, knownKanji: knownKanji) }
