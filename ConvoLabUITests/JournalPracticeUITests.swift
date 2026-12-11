@@ -11,7 +11,7 @@ final class JournalPracticeUITests: XCTestCase {
         XCTAssertEqual(answer.value as? String, "おもしろいでした")
         tap(app.buttons["Submit answer"].firstMatch, in: app)
         tap(app.buttons["Say something else"], in: app)
-        XCTAssertFalse(app.staticTexts["Correct. いいですね！"].exists)
+        XCTAssertFalse(app.staticTexts["Correct"].exists)
         let message = app.textViews["Your message"]
         tap(message, in: app)
         message.typeText("doushite")
@@ -31,7 +31,12 @@ final class JournalPracticeUITests: XCTestCase {
     @MainActor
     func testReviewedMatchShowsConfirmationAndNextQuestionTogether() {
         let app = submitAcceptedAnswer("omoshirokattadesu")
-        XCTAssertTrue(app.staticTexts["かったです marks the polite past."].exists)
+        let note = app.staticTexts["That’s right, かったです marks the polite past."]
+        let cue = app.staticTexts["Now try this one."]
+        XCTAssertTrue(note.exists)
+        XCTAssertTrue(cue.exists)
+        XCTAssertLessThan(note.frame.maxY, cue.frame.minY)
+        XCTAssertLessThan(cue.frame.maxY, app.textViews["Describe yesterday’s dinner."].frame.minY)
         tap(app.buttons["Let’s move on"], in: app)
         XCTAssertTrue(app.staticTexts["Practice finished"].waitForExistence(timeout: 5))
     }
@@ -39,7 +44,8 @@ final class JournalPracticeUITests: XCTestCase {
     @MainActor
     func testAcceptedVariationShowsReactionWithoutNote() {
         let app = submitAcceptedAnswer("omoshirokatta")
-        XCTAssertFalse(app.staticTexts["かったです marks the polite past."].exists)
+        XCTAssertFalse(app.staticTexts["That’s right, かったです marks the polite past."].exists)
+        XCTAssertFalse(app.staticTexts["Now try this one."].exists)
     }
 
     @MainActor private func submitAcceptedAnswer(_ romanized: String) -> XCUIApplication {
@@ -48,9 +54,11 @@ final class JournalPracticeUITests: XCTestCase {
         tap(answer, in: app)
         answer.typeText(romanized)
         tap(app.buttons["Submit answer"].firstMatch, in: app)
-        let reaction = app.staticTexts["Correct. いいですね！"]
+        let reaction = app.staticTexts["Correct"]
         XCTAssertTrue(reaction.waitForExistence(timeout: 8))
         XCTAssertTrue(reaction.isHittable)
+        XCTAssertLessThan(reaction.frame.midX, app.frame.midX)
+        XCTAssertFalse(app.staticTexts["いいですね！"].exists)
         XCTAssertFalse(app.textViews["正解！"].exists)
         XCTAssertTrue(app.textViews["Describe yesterday’s dinner."].exists)
         XCTAssertFalse(app.buttons["Another example, please"].exists)

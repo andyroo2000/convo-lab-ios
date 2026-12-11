@@ -3,33 +3,30 @@ import SwiftUI
 struct PracticeBubble<Content: View>: View {
     var learner = false
     let avatar: String?
-    var isCorrect = false
+    var reaction: String?
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
             if !learner { portrait }
-            VStack(alignment: .trailing, spacing: -10) {
+            VStack(alignment: .leading, spacing: -21) {
                 content().frame(maxWidth: .infinity, alignment: .leading).padding(18)
+                    .padding(.bottom, reaction == nil ? 0 : 6)
                     .background(learner ? PracticeStyle.green : PracticeStyle.blue, in: PracticeBubbleShape(right: learner))
                     .overlay { PracticeBubbleShape(right: learner).stroke(learner ? PracticeStyle.greenBorder : PracticeStyle.blueBorder) }
-                if isCorrect { reaction.padding(.trailing, 12) }
+                if let reaction { reactionBadge(reaction).padding(.leading, 9) }
             }
             if learner { portrait }
         }
     }
 
-    private var reaction: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "hand.thumbsup").accessibilityHidden(true)
-            Text("いいですね！").font(.custom("HiraginoMinchoProN-W6", size: 16))
-                .accessibilityLabel("Correct. いいですね！")
-        }
-        .foregroundStyle(PracticeStyle.feedback)
-        .padding(.horizontal, 11).padding(.vertical, 5)
-        .background(PracticeStyle.paper, in: Capsule())
-        .overlay(Capsule().stroke(PracticeStyle.greenBorder))
-        .shadow(color: .black.opacity(0.06), radius: 3, y: 2)
+    private func reactionBadge(_ emoji: String) -> some View {
+        Text(verbatim: emoji).font(.system(size: 22))
+            .frame(width: 41, height: 41)
+            .background(PracticeStyle.blue, in: Circle())
+            .overlay(Circle().strokeBorder(Color(uiColor: JournalPopoverStyle.reactionRing)))
+            .shadow(color: .black.opacity(0.06), radius: 3, y: 2)
+            .accessibilityLabel("Correct")
     }
 
     private var portrait: some View {
@@ -65,11 +62,10 @@ nonisolated struct PracticeBubbleShape: Shape {
 }
 
 enum PracticeStyle {
-    static let blue = Color(red: 0.90, green: 0.94, blue: 0.99)
-    static let blueBorder = Color(red: 0.83, green: 0.89, blue: 0.97)
-    static let green = Color(red: 0.93, green: 0.95, blue: 0.89)
-    static let greenBorder = Color(red: 0.80, green: 0.86, blue: 0.74)
-    static let feedback = Color(red: 0.20, green: 0.39, blue: 0.24)
+    static let blue = Color(red: 229 / 255, green: 239 / 255, blue: 252 / 255)
+    static let blueBorder = Color(uiColor: JournalPopoverStyle.tutorOutline)
+    static let green = Color(red: 237 / 255, green: 243 / 255, blue: 228 / 255)
+    static let greenBorder = Color(uiColor: JournalPopoverStyle.learnerOutline)
     static let accent = Color(red: 0.28, green: 0.50, blue: 0.21)
     static let paper = Color(red: 0.985, green: 0.977, blue: 0.954)
 }

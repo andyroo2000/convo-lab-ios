@@ -60,7 +60,7 @@ struct JournalTeacherView: View {
             }
         }.foregroundStyle(Color(uiColor: JournalPopoverStyle.ink))
             .background(.white).clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(red: 0.85, green: 0.90, blue: 0.95)))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(uiColor: JournalPopoverStyle.tutorOutline)))
             .environment(\.colorScheme, .light)
     }
 }

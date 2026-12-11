@@ -33,30 +33,61 @@ nonisolated struct PracticeTurn: Codable, Sendable, Identifiable {
     let blocks: [PracticeBlock]
     let segments: [JournalSegment]
     var reinforcement: String?
+
+    var isAnswer: Bool { role == "learner" && kind == "answer" }
+    var isConfirmation: Bool { role == "tutor" && kind == "correct" }
+    var isQuestion: Bool { role == "tutor" && kind == "question" }
+
+    var tutorNote: String? {
+        guard isConfirmation, let text = reinforcement?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let first = text.first else { return nil }
+        let normalized = text.lowercased().replacingOccurrences(of: "’", with: "'")
+        if normalized.hasPrefix("that's right") { return text }
+        return first.isUppercase ? "That’s right. \(text)" : "That’s right, \(text)"
+    }
 }
 
 /// Pair adjacent receipts for display only. Keep the wire turns intact for session actions.
 nonisolated struct PracticeTranscriptRow: Identifiable {
     let turn: PracticeTurn
-    let receipt: PracticeTurn?
+    var reaction: String?
+    var note: String?
+    var id: String { turn.id }
 
-    // The scroll reader targets the receipt as soon as a correct answer arrives.
-    var id: String { receipt?.id ?? turn.id }
-    var note: String? {
-        guard let text = receipt?.reinforcement?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !text.isEmpty else { return nil }
-        return text
+    var needsCue: Bool {
+        let prompt = turn.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return note != nil && turn.isQuestion && !prompt.lowercased().hasPrefix("now try this one")
     }
 
-    static func rows(for turns: [PracticeTurn]) -> [Self] {
+    static func rows(for turns: [PracticeTurn], complete: Bool = false) -> [Self] {
         var remaining = turns[...]
         var rows: [Self] = []
+        var reactions = PracticeReactions()
         while let turn = remaining.popFirst() {
-            let paired = turn.role == "learner" && turn.kind == "answer"
-                && remaining.first?.role == "tutor" && remaining.first?.kind == "correct"
-            rows.append(Self(turn: turn, receipt: paired ? remaining.popFirst() : nil))
+            guard turn.isAnswer, remaining.first?.isConfirmation == true else {
+                rows.append(Self(turn: turn, note: turn.tutorNote))
+                continue
+            }
+            let receipt = remaining.removeFirst()
+            rows.append(Self(turn: turn, reaction: reactions.next(for: receipt.id)))
+            if let note = receipt.tutorNote {
+                // Keep a standalone tutor note while waiting, on retry, or at the end of a lesson.
+                let tutor = remaining.first?.isQuestion == true ? remaining.removeFirst() : receipt
+                rows.append(Self(turn: tutor, note: note))
+            }
         }
-        return rows
+        guard complete else { return rows }
+        guard let last = turns.last, last.isConfirmation else { return [] }
+        // Filter after pairing to retain the same emoji as in the full conversation.
+        let visible = turns.dropLast().last?.isAnswer == true ? turns.suffix(2) : turns.suffix(1)
+        return rows.filter { row in visible.contains { $0.id == row.id } }
+    }
+
+    static func scrollTarget(for turns: [PracticeTurn]) -> String? {
+        let tail = turns.last?.isQuestion == true ? turns.dropLast() : turns[...]
+        guard let receipt = tail.last, receipt.isConfirmation else { return nil }
+        guard let answer = tail.dropLast().last, answer.isAnswer else { return receipt.id }
+        return answer.id
     }
 }
 nonisolated struct PracticeState: Codable, Sendable {

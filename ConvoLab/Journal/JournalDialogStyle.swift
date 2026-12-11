@@ -82,12 +82,14 @@ struct JournalAvatarChoice: View {
 }
 
 struct JournalDialogCard: ViewModifier {
+    var outline = JournalDialogStyle.border
+
     func body(content: Content) -> some View {
         content.padding(20)
             .background(JournalDialogStyle.paper)
             .overlay(alignment: .top) { JournalDeskStyle.green.frame(height: 4) }
             .clipShape(RoundedRectangle(cornerRadius: 18))
-            .overlay { RoundedRectangle(cornerRadius: 18).stroke(JournalDialogStyle.border) }
+            .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(outline) }
             .font(JournalDialogStyle.body).foregroundStyle(JournalDialogStyle.ink)
             .environment(\.colorScheme, .light)
     }

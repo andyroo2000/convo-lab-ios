@@ -8,6 +8,7 @@ class JournalPopoverBackground: UIPopoverBackgroundView {
     private var direction: UIPopoverArrowDirection = .up
     private let bubble = CAShapeLayer()
     private let headerCap = CAShapeLayer()
+    private let outline = CAShapeLayer()
 
     override var arrowOffset: CGFloat {
         get { offset }
@@ -19,13 +20,16 @@ class JournalPopoverBackground: UIPopoverBackgroundView {
     }
     override class func arrowBase() -> CGFloat { 24 }
     override class func arrowHeight() -> CGFloat { pointerHeight }
-    override class func contentViewInsets() -> UIEdgeInsets { .zero }
+    override class func contentViewInsets() -> UIEdgeInsets { UIEdgeInsets(top: 1, left: 1, bottom: 1, right: 1) }
     override class var wantsDefaultContentAppearance: Bool { false }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         layer.addSublayer(bubble)
         layer.addSublayer(headerCap)
+        layer.addSublayer(outline)
+        outline.fillColor = nil
+        outline.lineJoin = .round
         bubble.fillColor = UIColor.white.cgColor
         bubble.strokeColor = nil
     }
@@ -49,6 +53,8 @@ class JournalPopoverBackground: UIPopoverBackgroundView {
         arrow.close()
         let silhouette = path.cgPath.union(arrow.cgPath)
         bubble.path = silhouette
+        outline.path = silhouette
+        outline.strokeColor = JournalPopoverStyle.tutorOutline.resolvedColor(with: traitCollection).cgColor
         // Match the header at both top corners even when UIKit puts the pointer below.
         let cap = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width,
                          height: body.minY + 2 * Self.cornerRadius)
