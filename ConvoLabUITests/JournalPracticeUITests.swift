@@ -36,7 +36,7 @@ final class JournalPracticeUITests: XCTestCase {
         XCTAssertTrue(note.exists)
         XCTAssertTrue(cue.exists)
         XCTAssertLessThan(note.frame.maxY, cue.frame.minY)
-        XCTAssertLessThan(cue.frame.maxY, app.textViews["Describe yesterday’s dinner."].frame.minY)
+        XCTAssertLessThan(cue.frame.maxY, app.textViews["Describe yesterday’s dinner."].firstMatch.frame.minY)
         tap(app.buttons["Let’s move on"], in: app)
         XCTAssertTrue(app.staticTexts["Practice finished"].waitForExistence(timeout: 5))
     }
