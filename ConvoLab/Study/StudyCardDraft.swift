@@ -71,6 +71,8 @@ struct StudyCardDraft: Equatable, Sendable {
     var sentenceJapanese: String
     var sentenceEnglish: String
     var answerAudioVoiceId: String
+    private var unsavedVoiceDefault: String?
+    var concealedImageMeaning: String?
     var answerAudioTextOverride: String
     var imagePlacement: ImagePlacement {
         didSet {
@@ -163,6 +165,9 @@ struct StudyCardDraft: Equatable, Sendable {
             ["answerAudioVoiceId"],
             fallback: defaultAnswerAudioVoiceID
         )
+        if card.answer.firstNonEmptyString(for: ["answerAudioVoiceId"]) == nil {
+            unsavedVoiceDefault = defaultAnswerAudioVoiceID
+        }
         answerAudioTextOverride = card.answer.editorText(["answerAudioTextOverride"])
         let imageContent = Self.importedImageContent(from: card)
         originalPromptImage = imageContent.promptImage
@@ -375,9 +380,12 @@ struct StudyCardDraft: Equatable, Sendable {
         case .cloze:
             hasCanonicalClozeMarkup && !answerExpression.trimmed.isEmpty
         case .recognition, .production:
-            (isMediaLedPrompt || !cueText.trimmed.isEmpty || !cueMeaning.trimmed.isEmpty)
-                && !answerExpression.trimmed.isEmpty
+            hasPrompt && !answerExpression.trimmed.isEmpty
         }
+    }
+
+    private var hasPrompt: Bool {
+        isMediaLedPrompt || !cueText.trimmed.isEmpty || (cardType == .production && !cueMeaning.trimmed.isEmpty)
     }
 
     func isValid(for creationKind: StudyCardCreationKind, hasStagedPhoto: Bool = false) -> Bool {
@@ -407,7 +415,11 @@ struct StudyCardDraft: Equatable, Sendable {
         let cueImage = preservesIndependentFaceImages
             ? existing["cueImage"] ?? .null
             : imagePlacement.includesPrompt ? currentImage ?? .null : .null
-        return textPayload.applyingEditorFields(["cueImage": cueImage])
+        var updates = ["cueImage": cueImage]
+        if let concealedImageMeaning, existing["legacyImageCueMeaning"] == nil {
+            updates["legacyImageCueMeaning"] = .string(concealedImageMeaning)
+        }
+        return textPayload.applyingEditorFields(updates)
     }
 
     private func clozePrompt(merging existing: JSONValue) -> JSONValue {
@@ -430,9 +442,13 @@ struct StudyCardDraft: Equatable, Sendable {
         var fields: [String: String] = [
             "meaning": answerMeaning,
             "notes": notes,
-            "answerAudioVoiceId": answerAudioVoiceId,
             "answerAudioTextOverride": answerAudioTextOverride,
         ]
+        // A default displayed by the picker isn't a saved voice preference.
+        let previousAnswer = existing.editorText(["expression", "restoredText"])
+        if unsavedVoiceDefault != answerAudioVoiceId || previousAnswer != answerExpression.trimmed {
+            fields["answerAudioVoiceId"] = answerAudioVoiceId
+        }
         switch cardType {
         case .cloze:
             fields["restoredText"] = answerExpression

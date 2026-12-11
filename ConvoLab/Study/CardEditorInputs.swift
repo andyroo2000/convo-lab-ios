@@ -47,7 +47,7 @@ struct CardEditorInputs {
         let prompt = Prompt(text: draft.cueText, reading: draft.cueReading, hint: draft.cueMeaning)
         originalCloze = kind == .cloze ? draft.cueText : ""
         preservesMedia = Self.keepsMediaPrompt(draft, kind: kind)
-        hiddenImageMeaning = Self.duplicateImageMeaning(draft, kind: kind)
+        hiddenImageMeaning = Self.hiddenImageMeaning(draft, kind: kind)
         switch kind {
         case .textRecognition:
             read = Self.readOverrides(prompt, draft: draft)
@@ -74,11 +74,14 @@ struct CardEditorInputs {
         return Prompt(reading: reading, hint: prompt.hint)
     }
 
-    private static func duplicateImageMeaning(_ draft: StudyCardDraft, kind: StudyCardCreationKind) -> String {
+    private static func hiddenImageMeaning(_ draft: StudyCardDraft, kind: StudyCardCreationKind) -> String {
         guard kind == .productionImage, draft.cueText.isEmpty,
-              draft.cueMeaning == draft.answerMeaning,
               !StudyCardPresentation.visualLabels.contains(draft.cueMeaning) else { return "" }
         return draft.cueMeaning
+    }
+
+    var usesImportedMarkup: Bool {
+        originalCloze.contains("{{") && CardEditorCloze(originalCloze) == nil
     }
 
     private var unchangedCloze: Bool {
@@ -114,8 +117,17 @@ struct CardEditorInputs {
             draft.cueText = prompt.text
             draft.cueReading = prompt.reading
             draft.cueMeaning = prompt.hint
+            if kind == .productionImage {
+                draft.concealedImageMeaning = displacedMeaning(for: draft)
+            }
         }
         return draft
+    }
+
+    private func displacedMeaning(for draft: StudyCardDraft) -> String? {
+        guard !hiddenImageMeaning.isEmpty, draft.cueMeaning != hiddenImageMeaning,
+              draft.answerMeaning != hiddenImageMeaning else { return nil }
+        return hiddenImageMeaning
     }
 
     private func applySentence(to draft: inout StudyCardDraft) {

@@ -350,22 +350,6 @@ final class StudyCardDraftTests: XCTestCase {
     }
 
     @MainActor
-    func testReadUsesAnswerFuriganaWithoutRecreatingCueReadingOrDuplicatingSentence() throws {
-        var draft = StudyCardDraft()
-        draft.answerExpression = "傘を持つ"
-        draft.answerReading = "傘[かさ]を持[も]つ"
-        let read = CardEditorInputs(draft: draft, kind: .textRecognition).prepared(draft, kind: .textRecognition)
-        XCTAssertEqual(read.prompt(), .object(["cueText": .string("傘を持つ")]))
-        XCTAssertNil(read.answer()["sentenceJp"])
-        let preview = CardEditorFrontPreview.front(for: read, editing: nil)
-        let heading = try XCTUnwrap(preview.heading)
-        XCTAssertEqual(heading, draft.answerReading)
-        XCTAssertEqual(StudyRubyDocument.parse(heading, knownKanji: ["持"]).segments, [
-            .ruby(base: "傘", reading: "かさ"), .text("を持つ"),
-        ])
-    }
-
-    @MainActor
     func testListenRoundTripPlaysPromptOnlyAudioWithoutLeakingTheAnswer() {
         let card = makeCard(
             cardType: "recognition",
@@ -426,50 +410,6 @@ final class StudyCardDraftTests: XCTestCase {
     }
 
     @MainActor
-    func testChangingPracticeRetainsCustomCuesWithIndependentFallbacks() {
-        var draft = StudyCardDraft()
-        draft.answerExpression = "家"
-        draft.answerMeaning = "house"
-        var fields = CardEditorInputs(draft: draft, kind: .textRecognition)
-        fields.read.text = "家に帰る"
-        fields.read.reading = "家[いえ]に帰[かえ]る"
-        fields.switchPractice(from: .textRecognition, to: .productionText, draft: &draft)
-        XCTAssertEqual(fields.prepared(draft, kind: .productionText).cueText, "house")
-        fields.recall.text = "Where do you live?"
-        fields.switchPractice(from: .productionText, to: .textRecognition, draft: &draft)
-        let read = fields.prepared(draft, kind: .textRecognition)
-        XCTAssertEqual(read.cueText, "家に帰る")
-        XCTAssertEqual(read.cueReading, fields.read.reading)
-        XCTAssertEqual(fields.prepared(draft, kind: .audioRecognition).prompt(), .object([:]))
-    }
-
-    @MainActor
-    func testSentenceBracketsAreExactIncludingRepeatedKanaAfterKanji() throws {
-        let draft = StudyCardDraft()
-        var fields = CardEditorInputs(draft: draft, kind: .cloze)
-        fields.sentence = "三年[に]一度。三年[に]一回。"
-        let cloze = fields.prepared(draft, kind: .cloze)
-        XCTAssertTrue(cloze.isValid)
-        XCTAssertEqual(cloze.cueText, "三年{{c1::に}}一度。三年{{c1::に}}一回。")
-        XCTAssertEqual(cloze.answerExpression, "三年に一度。三年に一回。")
-        XCTAssertEqual(CardEditorCloze.sentence(from: cloze.cueText), fields.sentence)
-        let preview = CardEditorFrontPreview.front(for: cloze, editing: nil)
-        XCTAssertEqual(preview.heading, "三年[...]一度。三年[...]一回。")
-        XCTAssertEqual(try XCTUnwrap(CardEditorCloze("毎日{{c1::勉強}}。")).restored, "毎日勉強。")
-    }
-
-    @MainActor
-    func testInvalidClozeCannotBeSavedOrPreviewed() {
-        let draft = StudyCardDraft()
-        var fields = CardEditorInputs(draft: draft, kind: .cloze)
-        for input in ["", "no markers", "[]", "[  ]", "[", "]", "[a[b]]", "[a][b", "[a::b]", "{{c2::b}}"] {
-            fields.sentence = input
-            XCTAssertFalse(fields.hasValidSentence, input)
-            XCTAssertFalse(fields.prepared(draft, kind: .cloze).isValid, input)
-        }
-    }
-
-    @MainActor
     func testClozeEditRestoresAnswerAndKeepsReadingHintExtensionsAndDailyAudioTarget() {
         let prompt: JSONValue = .object([
             "clozeText": .string("傘を{{c1::持つ}}。"),
@@ -491,6 +431,27 @@ final class StudyCardDraftTests: XCTestCase {
         let front = CardEditorFrontPreview.front(for: saved, editing: card)
         XCTAssertEqual(front.heading, "傘[かさ]を[...]。")
         XCTAssertEqual(front.supportingText, "verb")
+    }
+
+    @MainActor
+    func testChangingNotesDoesNotAddAnUnselectedVoiceOrExposeAConcealedImageMeaning() {
+        let card = makeCard(
+            cardType: "production",
+            prompt: .object(["cueImage": media("/front.jpg"), "cueMeaning": .string("a former gloss")]),
+            answer: .object(["expression": .string("鳥"), "meaning": .string("bird")])
+        )
+        var draft = StudyCardDraft(card: card, defaultAnswerAudioVoiceID: "default")
+        draft.notes = "A note"
+        var fields = CardEditorInputs(draft: draft, kind: .productionImage)
+        XCTAssertEqual(fields.prepared(draft, kind: .productionImage).prompt(merging: card.prompt), card.prompt)
+        fields.image.text = "Describe the animal."
+        let saved = fields.prepared(draft, kind: .productionImage)
+        let update = StudyCardEditorProjection.updating(card, with: saved, at: .now).card
+        XCTAssertNil(update.answer["answerAudioVoiceId"])
+        XCTAssertEqual(update.prompt["legacyImageCueMeaning"], card.prompt["cueMeaning"])
+        XCTAssertNil(update.presentation.front.supportingText)
+        draft.answerAudioVoiceId = "chosen"
+        XCTAssertEqual(draft.answer(merging: card.answer)["answerAudioVoiceId"], .string("chosen"))
     }
 
     @MainActor

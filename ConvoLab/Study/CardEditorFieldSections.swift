@@ -57,12 +57,18 @@ struct CardEditorFieldSections: View {
                 Button("Bracket selection", action: bracketSelection)
                     .font(.subheadline)
                     .buttonStyle(.borderless)
-                    .disabled(selectedRange == nil)
+                    .disabled(selectedRange == nil || inputs.usesImportedMarkup)
+                    .accessibilityHint("Select the words to hide in Sentence first.")
             }
             TextField("Sentence", text: $inputs.sentence, selection: $selection, axis: .vertical)
                 .accessibilityIdentifier("card-editor-sentence")
                 .lineLimit(2...6)
-            if inputs.sentence.isEmpty || inputs.hasValidSentence {
+                .disabled(inputs.usesImportedMarkup)
+                .onDisappear { selection = nil }
+            if inputs.usesImportedMarkup {
+                Text("This imported sentence uses special formatting. You can still edit the other fields.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if inputs.sentence.isEmpty || inputs.hasValidSentence {
                 Text("Put [brackets] around the part to hide.")
                     .font(.footnote).foregroundStyle(.secondary)
             } else {

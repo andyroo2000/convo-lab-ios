@@ -4,6 +4,7 @@ import SwiftUI
 struct StudyPromptFace<Replay: View>: View {
     let face: StudyCardPresentation.Face
     let store: StudyStore
+    let showsReplay: Bool
     var stagedImage: UIImage?
     @ViewBuilder var replay: Replay
 
@@ -11,10 +12,10 @@ struct StudyPromptFace<Replay: View>: View {
         VStack(spacing: 18) {
             promptImage()
             replay
-            if let heading = face.heading {
+            if !showsReplay, let heading = face.heading {
                 StudyReadingHeading(text: heading, knownKanji: store.knownKanji)
             }
-            if let supportingText = face.supportingText {
+            if !showsReplay, let supportingText = face.supportingText {
                 Text(supportingText)
                     .font(.custom("CrimsonPro-Regular", size: 24, relativeTo: .title2))
                     .multilineTextAlignment(.leading)
@@ -34,7 +35,8 @@ struct StudyPromptFace<Replay: View>: View {
                 .clipShape(.rect(cornerRadius: 12))
                 .accessibilityLabel("Selected photo")
         } else if let imageURL = face.imageURL {
-            StudyCardImage(remoteURL: imageURL, accessibilityLabel: face.supportingText ?? "Study prompt image", store: store)
+            let label = showsReplay ? nil : face.supportingText
+            StudyCardImage(remoteURL: imageURL, accessibilityLabel: label ?? "Study prompt image", store: store)
         }
     }
 }

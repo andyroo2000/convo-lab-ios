@@ -17,7 +17,7 @@ struct CardEditorFrontPreview: View {
                 Text("Front of card")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(StudyWashiStyle.secondaryInk)
-                StudyPromptFace(face: face, store: store, stagedImage: stagedImage) {
+                StudyPromptFace(face: face, store: store, showsReplay: kind == .audioRecognition, stagedImage: stagedImage) {
                     if kind == .audioRecognition {
                         audioPreview
                     } else if kind == .productionImage, face.imageURL == nil, stagedImage == nil {
@@ -26,6 +26,7 @@ struct CardEditorFrontPreview: View {
                     }
                 }
             }
+            .accessibilityElement(children: .contain)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
             .environment(\.colorScheme, .light)

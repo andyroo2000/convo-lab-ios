@@ -745,8 +745,9 @@ struct StudySessionView: View {
 
     @ViewBuilder
     private func promptFace(_ face: StudyCardPresentation.Face) -> some View {
-        StudyPromptFace(face: face, store: store) {
-            if face.isMediaLed, let recording = promptRecording {
+        let recording = face.isMediaLed ? promptRecording : nil
+        StudyPromptFace(face: face, store: store, showsReplay: recording != nil) {
+            if let recording {
                 promptReplay(recording)
             }
         }
