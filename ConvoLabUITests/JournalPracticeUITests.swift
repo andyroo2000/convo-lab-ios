@@ -71,6 +71,17 @@ final class JournalPracticeUITests: XCTestCase {
     }
 
     @MainActor
+    func testSwipeFromLessonEdgeReturnsToEntry() {
+        let app = openEntry(withHistory: true)
+        tap(app.buttons["Choose practice topics"], in: app)
+        XCTAssertTrue(app.textViews["Your answer"].waitForExistence(timeout: 8))
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.002, dy: 0.47))
+        let destination = app.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.47))
+        edge.press(forDuration: 0.05, thenDragTo: destination, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(app.buttons["Choose practice topics"].waitForExistence(timeout: 6))
+    }
+
+    @MainActor
     func testPinnedLessonSurvivesScrollingAndBackToEntryPreservesDraft() {
         let app = openEntry(withHistory: true)
         tap(app.buttons["Choose practice topics"], in: app)

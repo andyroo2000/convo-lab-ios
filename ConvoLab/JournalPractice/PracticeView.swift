@@ -16,6 +16,7 @@ struct PracticeView: View {
         VStack(spacing: 0) {
             if let lesson {
                 PracticeLessonHeader(model: model, state: lesson, scrolled: edges.scrolled)
+                    .background(PracticeBackGesture())
                     .zIndex(1)
             }
             ScrollViewReader { reader in

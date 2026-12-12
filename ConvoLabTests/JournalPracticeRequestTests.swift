@@ -87,19 +87,19 @@ final class JournalPracticeRequestTests: XCTestCase {
         model.session = session(version: 4)
         model.reply = "前の答え"
         await model.send("finish")
-        let completed = session(version: 5, phase: "complete")
-        model.session = completed
-        let finish = try JSONEncoder().encode(JournalResource(data: completed))
-        let restart = try JSONEncoder().encode(JournalResource(data: session(version: 6, phase: "topics")))
+        model.session = session(version: 6, phase: "complete")
+        let finish = try JSONEncoder().encode(JournalResource(data: session(version: 5, phase: "complete")))
+        let restart = try JSONEncoder().encode(JournalResource(data: session(version: 7, phase: "topics")))
         MockURLProtocol.handler = { request in
             let sent = try JSONDecoder().decode(PracticeRequest.self, from: Self.body(request))
             let data = sent.action == "finish" ? finish : restart
             return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
         }
         await model.retry()
+        XCTAssertEqual(model.session?.version, 6)
         await model.send("restart")
         let reopened = await makeModel()
-        reopened.session = session(version: 7)
+        reopened.session = session(version: 8)
         XCTAssertTrue(reopened.draft.replies.isEmpty)
         XCTAssertTrue(reopened.reply.isEmpty)
     }
