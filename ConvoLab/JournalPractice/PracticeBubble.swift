@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct PracticeBubble<Content: View>: View {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var portraitWidth: CGFloat { sizeClass == .compact ? 54 : 76 }
     var learner = false
     let avatar: String?
     var reaction: String?
@@ -37,11 +39,11 @@ struct PracticeBubble<Content: View>: View {
 
     private var portrait: some View {
         VStack(spacing: 2) {
-            JournalAvatar(url: avatar).frame(width: 80, height: 80).background(.white, in: Circle()).clipShape(Circle())
+            JournalAvatar(url: avatar).frame(width: portraitWidth, height: portraitWidth).background(.white, in: Circle()).clipShape(Circle())
                 .overlay(Circle().stroke(learner ? PracticeStyle.greenBorder : PracticeStyle.blueBorder))
                 .accessibilityLabel(learner ? "Your selected narrator" : "Your tutor")
             if !learner { Text("先生").font(.custom("HiraginoMinchoProN-W3", size: 17)).foregroundStyle(.secondary) }
-        }.frame(width: 80)
+        }.frame(width: portraitWidth)
     }
 }
 
@@ -78,8 +80,10 @@ enum PracticeStyle {
 
 struct PracticeButtonStyle: ButtonStyle {
     var secondary = false
+    var compact = false
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 17, weight: .medium)).padding(.horizontal, 20).padding(.vertical, 13)
+        configuration.label.font(compact ? .system(size: 15, weight: .medium) : .system(size: 17, weight: .medium))
+            .padding(.horizontal, compact ? 14 : 20).padding(.vertical, compact ? 10 : 13).frame(minHeight: 44)
             .foregroundStyle(secondary ? PracticeStyle.accent : .white)
             .background(secondary ? Color.white : PracticeStyle.accent, in: Capsule())
             .overlay(Capsule().stroke(PracticeStyle.accent))

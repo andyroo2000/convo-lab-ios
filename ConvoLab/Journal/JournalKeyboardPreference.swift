@@ -25,6 +25,7 @@ struct JournalWritingField: View {
     var requestChoice = true
     var autofocus = false
     var showsDoneButton = false
+    var chatSend: (() -> Void)?
     @Environment(\.isEnabled) private var enabled
     @AppStorage(JournalKeyboardMode.key) private var mode = ""
     @State private var choosing = false
@@ -33,9 +34,11 @@ struct JournalWritingField: View {
     var body: some View {
         Group {
             if mode == JournalKeyboardMode.builtIn.rawValue {
-                JournalNeuralWritingField(text: $text, label: label, placeholder: placeholder, minimumLines: minimumLines, autofocus: autofocus, unavailable: { inputUnavailable = true })
+                JournalNeuralWritingField(text: $text, label: label, placeholder: placeholder, minimumLines: minimumLines,
+                                          autofocus: autofocus, chatSend: chatSend, unavailable: { inputUnavailable = true })
             } else {
-                JournalDeviceWritingField(text: $text, label: label, placeholder: placeholder, minimumLines: minimumLines, autofocus: autofocus, showsDoneButton: showsDoneButton)
+                JournalDeviceWritingField(text: $text, label: label, placeholder: placeholder, minimumLines: minimumLines,
+                                          autofocus: autofocus, showsDoneButton: showsDoneButton, chatSend: chatSend)
                     .disabled(JournalKeyboardMode(rawValue: mode) == nil)
                     .overlay {
                         if JournalKeyboardMode(rawValue: mode) == nil {

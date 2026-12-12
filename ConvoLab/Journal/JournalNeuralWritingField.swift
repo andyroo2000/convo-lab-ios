@@ -9,6 +9,7 @@ struct JournalNeuralWritingField: UIViewRepresentable {
     let placeholder: String
     let minimumLines: Int
     var autofocus = false
+    var chatSend: (() -> Void)?
     let unavailable: () -> Void
     @Environment(\.journalTypography) private var typography
     @Environment(\.isEnabled) private var enabled
@@ -28,6 +29,7 @@ struct JournalNeuralWritingField: UIViewRepresentable {
         view.candidates.visibilityChanged = candidateBarVisibility
         context.coordinator.unavailable = unavailable
         view.placeholderText = placeholder
+        view.chatSend = chatSend
         context.coordinator.configure(text: text, font: typography.unscaledFont.withSize(typography.size * scale))
         view.focusOnAppearance = autofocus
         view.accessibilityLabel = label

@@ -9,19 +9,22 @@ final class JournalPracticeUITests: XCTestCase {
         tap(answer, in: app)
         answer.typeText("omoshiroideshita")
         XCTAssertEqual(answer.value as? String, "おもしろいでした")
-        tap(app.buttons["Submit answer"].firstMatch, in: app)
+        tap(app.buttons["Send answer"].firstMatch, in: app)
         tap(app.buttons["Say something else"], in: app)
         XCTAssertFalse(app.staticTexts["Correct"].exists)
         let message = app.textViews["Your message"]
         tap(message, in: app)
         message.typeText("doushite")
         XCTAssertEqual(message.value as? String, "どうして")
-        tap(app.buttons["Cancel"].firstMatch, in: app)
+        saveScreenshot("Follow-up draft", app: app)
+        tap(app.buttons["Back to choices"].firstMatch, in: app)
         XCTAssertFalse(message.exists)
-        let screenshot = XCTAttachment(screenshot: app.screenshot())
-        screenshot.name = "Journal practice feedback"
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
+        tap(app.buttons["Say something else"], in: app)
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        XCTAssertEqual(message.value as? String, "どうして")
+        tap(app.buttons["Back to choices"].firstMatch, in: app)
+        XCTAssertFalse(message.exists)
+        saveScreenshot("Journal practice feedback", app: app)
         tap(app.buttons["Let’s move on"], in: app)
         XCTAssertTrue(app.staticTexts["Practice finished"].waitForExistence(timeout: 5))
         tap(app.buttons["Back to Journal"], in: app)
@@ -37,7 +40,8 @@ final class JournalPracticeUITests: XCTestCase {
         XCTAssertTrue(cue.exists)
         XCTAssertLessThan(note.frame.maxY, cue.frame.minY)
         XCTAssertLessThan(cue.frame.maxY, app.textViews["Describe yesterday’s dinner."].firstMatch.frame.minY)
-        tap(app.buttons["Let’s move on"], in: app)
+        tap(app.buttons["Practice options"], in: app)
+        tap(app.buttons["Skip to next point"], in: app)
         XCTAssertTrue(app.staticTexts["Practice finished"].waitForExistence(timeout: 5))
     }
 
@@ -52,8 +56,11 @@ final class JournalPracticeUITests: XCTestCase {
         let app = startExercise()
         let answer = app.textViews["Your answer"]
         tap(answer, in: app)
+        XCTAssertFalse(app.buttons["Send answer"].exists)
+        XCTAssertFalse(app.buttons["Let’s move on"].exists)
         answer.typeText(romanized)
-        tap(app.buttons["Submit answer"].firstMatch, in: app)
+        saveScreenshot("Journal practice composer", app: app)
+        tap(app.buttons["Send answer"].firstMatch, in: app)
         let reaction = app.staticTexts["Correct"]
         XCTAssertTrue(reaction.waitForExistence(timeout: 8))
         XCTAssertTrue(reaction.isHittable)
@@ -62,11 +69,17 @@ final class JournalPracticeUITests: XCTestCase {
         XCTAssertFalse(app.textViews["正解！"].exists)
         XCTAssertTrue(app.textViews["Describe yesterday’s dinner."].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Another example, please"].exists)
+        XCTAssertTrue(answer.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Send answer"].exists)
+        saveScreenshot("Journal practice reaction", app: app)
+        return app
+    }
+
+    @MainActor private func saveScreenshot(_ name: String, app: XCUIApplication) {
         let screenshot = XCTAttachment(screenshot: app.screenshot())
-        screenshot.name = "Journal practice reaction"
+        screenshot.name = name
         screenshot.lifetime = .keepAlways
         add(screenshot)
-        return app
     }
 
     @MainActor private func startExercise() -> XCUIApplication {

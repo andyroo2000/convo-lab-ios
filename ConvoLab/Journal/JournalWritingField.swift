@@ -9,6 +9,7 @@ struct JournalDeviceWritingField: UIViewRepresentable {
     var minimumLines = 4
     var autofocus = false
     var showsDoneButton = false
+    var chatSend: (() -> Void)?
     @Environment(\.journalTypography) private var typography
     @Environment(\.isEnabled) private var enabled
     @ScaledMetric(relativeTo: .body) private var scale = 1.0
@@ -34,6 +35,7 @@ struct JournalDeviceWritingField: UIViewRepresentable {
         context.coordinator.text = $text
         context.coordinator.focusChanged = focusChanged
         view.focusOnAppearance = autofocus
+        view.chatSend = chatSend
         view.accessibilityLabel = label
         view.setEditingEnabled(enabled)
         view.placeholderText = placeholder
@@ -55,6 +57,10 @@ struct JournalDeviceWritingField: UIViewRepresentable {
         }
         func textViewDidEndEditing(_ textView: UITextView) { focusChanged(nil) }
 
+        func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            (textView as? JournalWritingTextView)?.consumeChatReturn(text) != true
+        }
+
         func textViewDidChangeSelection(_ textView: UITextView) {
             (textView as? JournalWritingTextView)?.requestCaretReveal()
         }
@@ -69,6 +75,34 @@ struct JournalDeviceWritingField: UIViewRepresentable {
 }
 
 class JournalWritingTextView: UITextView {
+    var chatSend: (() -> Void)? {
+        didSet {
+            guard (oldValue == nil) != (chatSend == nil) else { return }
+            returnKeyType = chatSend == nil ? .default : .send
+            isScrollEnabled = chatSend != nil
+        }
+    }
+    private var insertingBreak = false
+
+    func consumeChatReturn(_ replacement: String) -> Bool {
+        guard replacement == "\n", !insertingBreak, markedTextRange == nil, let chatSend else { return false }
+        chatSend()
+        return true
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        guard chatSend != nil, markedTextRange == nil else { return super.keyCommands }
+        let command = UIKeyCommand(input: "\r", modifierFlags: .shift, action: #selector(insertChatBreak))
+        command.wantsPriorityOverSystemBehavior = true
+        return (super.keyCommands ?? []) + [command]
+    }
+
+    @objc private func insertChatBreak() {
+        insertingBreak = true
+        defer { insertingBreak = false }
+        insertText("\n")
+    }
+
     var placeholderText = "今日は…"
     var focusOnAppearance = false
     private var didAutofocus = false
@@ -131,9 +165,8 @@ class JournalWritingTextView: UITextView {
         guard markedTextRange == nil else { return }
         let needsStyle = writingFont != font || attributedText.length == 0
         writingFont = font
-        let style = NSMutableAttributedString(string: " ",
-            attributes: [.font: font, .foregroundColor: JournalPopoverStyle.ink])
-        JournalPaperText.align(style, font: font)
+        let style = NSMutableAttributedString(string: " ", attributes: [.font: font, .foregroundColor: writingColor])
+        if chatSend == nil { JournalPaperText.align(style, font: font) }
         let attributes = style.attributes(at: 0, effectiveRange: nil)
         if !(self.text as NSString).isEqual(to: text) || needsStyle {
             let selection = selectedRange
@@ -151,8 +184,15 @@ class JournalWritingTextView: UITextView {
 
     func fittingSize(width: CGFloat, minimumLines: Int) -> CGSize {
         let measured = sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        if chatSend != nil {
+            let line = ceil(writingFont.lineHeight)
+            return CGSize(width: width, height: min(max(line, ceil(measured.height)), min(136, 4 * line)))
+        }
         let minimumHeight = writingFont.pointSize * JournalPaperText.linePitch * CGFloat(minimumLines)
         return CGSize(width: width, height: max(minimumHeight, ceil(measured.height)))
+    }
+    private var writingColor: UIColor {
+        chatSend == nil ? JournalPopoverStyle.ink : UIColor(red: 0.22, green: 0.35, blue: 0.18, alpha: 1)
     }
 
     func updatePlaceholder() {

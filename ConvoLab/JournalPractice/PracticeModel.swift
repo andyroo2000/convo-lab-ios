@@ -94,7 +94,7 @@ final class PracticeModel {
         let request = PracticeRequest(requestId: UUID().uuidString.lowercased(), expectedVersion: session.version,
             action: action, text: text, topicIds: action == "select" ? session.state.topics.map(\.id).filter(selected.contains) : nil)
         draft.pending = request
-        arrival = animatesReplies ? PracticeArrival(request, after: session.state.turns) : nil
+        arrival = animatesReplies ? PracticeArrival(request, after: session.state.turns, previous: arrival) : nil
         await submitPending()
     }
     func retry() async {
@@ -149,8 +149,7 @@ final class PracticeModel {
             do { try await Task.sleep(until: step.instant, clock: .continuous) }
             catch { return }
             guard !Task.isCancelled else { return }
-            let duration = step.phase == .typing ? 0.18 : 0.30
-            withAnimation(.easeInOut(duration: duration)) { self?.arrival?.advance(step) }
+            withAnimation(.easeInOut(duration: step.phase.duration)) { self?.arrival?.advance(step) }
         }
     }
     private func scheduleSave() {

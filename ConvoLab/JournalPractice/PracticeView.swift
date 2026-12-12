@@ -16,16 +16,19 @@ struct PracticeView: View {
                     header(session.state.phase)
                     content(session)
                 }
-                if model.arrival?.holding != true { PracticeStatus(model: model) }
+                if model.arrival == nil { PracticeStatus(model: model) }
             }.frame(maxWidth: 900).padding(.horizontal, 18).padding(.vertical, 24).frame(maxWidth: .infinity)
-                .animation(model.arrival?.lateQuestionID == nil ? nil : .easeInOut(duration: 0.30), value: model.arrival?.lateQuestionID)
+                .animation(model.arrival == nil ? nil : .easeOut(duration: 0.32), value: model.arrival?.request.requestId)
+                .animation(model.arrival?.lateQuestionID == nil ? nil : .easeInOut(duration: 0.52), value: model.arrival?.lateQuestionID)
+            Color.clear.frame(height: 1).id("practice-tail")
         }.background(PracticeStyle.paper).navigationTitle("Practice").navigationBarTitleDisplayMode(.inline)
             .task { await model.refresh(); await model.portraits() }
             .task(id: model.session?.busy) { await model.watch() }
             .onDisappear { Task { await model.flush() } }
-            .environment(\.colorScheme, .light)
             .toolbar(.visible, for: .navigationBar)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { PracticeOptions(model: model) } }
             .modifier(PracticeKeyboardDock(model: model))
+            .environment(\.colorScheme, .light)
     }
 
     private func header(_ phase: String) -> some View {
@@ -45,22 +48,14 @@ struct PracticeView: View {
         if let pending = session.pendingText, model.arrival == nil {
             PracticeBubble(learner: true, avatar: model.narratorAvatar) { PracticeText(text: pending, knownKanji: knownKanji, learner: true) }
         }
-        if model.arrival?.holding != true { actions(session.state.phase) }
-    }
-
-    @ViewBuilder private func actions(_ phase: String) -> some View {
-        if phase == "complete" { completion }
-        if ["explanation", "exercise", "feedback"].contains(phase) {
-            PracticeActions(model: model)
-            if model.showsComposer { PracticeComposerView(model: model) }
-        }
+        if session.state.phase == "complete", model.arrival?.holding != true { completion }
     }
 
     private func transcript(_ turns: [PracticeTurn], complete: Bool = false) -> some View {
         let rows = PracticeTranscriptRow.rows(for: turns, complete: complete)
         return ForEach(model.arrival?.presenting(rows) ?? rows, id: \.bubbleID) { row in
             transcriptBubble(row).id(row.bubbleID)
-                .transition(.opacity.combined(with: .offset(y: 12)))
+                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: row.turn.role == "learner" ? 56 : 12)), removal: .identity))
         }
     }
 

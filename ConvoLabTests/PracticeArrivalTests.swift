@@ -39,33 +39,43 @@ final class PracticeArrivalTests: XCTestCase {
         var arrival = try XCTUnwrap(start()?.receiving(session(turns), now: now))
         let first = arrival.presenting(rows)
         XCTAssertEqual(first.map(\.id), ["answer"])
-        XCTAssertTrue(first[0].popReaction)
+        XCTAssertNil(first[0].reaction)
+        let pop = try XCTUnwrap(arrival.nextStep)
+        XCTAssertEqual(pop.instant, now + .milliseconds(320))
+        arrival.advance(pop, now: pop.instant)
+        XCTAssertTrue(arrival.presenting(rows)[0].popReaction)
         let typing = try XCTUnwrap(arrival.nextStep)
-        XCTAssertEqual(typing.instant, now + .milliseconds(210))
-        arrival.advance(typing)
+        XCTAssertEqual(typing.instant, now + .milliseconds(740))
+        arrival.advance(typing, now: typing.instant)
         let dots = try XCTUnwrap(arrival.presenting(rows).last)
         XCTAssertTrue(dots.typing)
         XCTAssertNil(dots.note)
         let reveal = try XCTUnwrap(arrival.nextStep)
-        XCTAssertEqual(reveal.instant, now + .milliseconds(720))
-        arrival.advance(reveal)
+        XCTAssertEqual(reveal.instant, now + .milliseconds(1820))
+        arrival.advance(reveal, now: reveal.instant)
         let expanded = try XCTUnwrap(arrival.presenting(rows).last)
         XCTAssertEqual(expanded.bubbleID, dots.bubbleID)
         XCTAssertEqual(expanded.note, "That’s right. Great.")
         XCTAssertEqual(expanded.turn.text, question.text)
+        XCTAssertTrue(arrival.holding)
+        let ready = try XCTUnwrap(arrival.nextStep)
+        XCTAssertEqual(ready.instant, now + .milliseconds(2340))
+        arrival.advance(ready)
         XCTAssertFalse(arrival.holding)
     }
 
     func testSlowReplyUsesActualWaitAndLaterQuestionDoesNotReplayTheNote() throws {
         var arrival = try XCTUnwrap(start()?.receiving(session([], busy: true), now: now))
         XCTAssertEqual(arrival.presenting([]).first?.turn.text, learner.text)
-        arrival.advance(try XCTUnwrap(arrival.nextStep))
+        let typing = try XCTUnwrap(arrival.nextStep)
+        arrival.advance(typing, now: typing.instant)
         XCTAssertNil(arrival.nextStep)
         let waiting = [learner, receipt]
         arrival = try XCTUnwrap(arrival.receiving(session(waiting, busy: true), now: now + .seconds(3)))
         let reveal = try XCTUnwrap(arrival.nextStep)
-        XCTAssertLessThan(reveal.instant, now + .seconds(3))
-        arrival.advance(reveal)
+        XCTAssertEqual(reveal.instant, now + .milliseconds(3420))
+        arrival.advance(reveal, now: reveal.instant)
+        arrival.advance(try XCTUnwrap(arrival.nextStep))
         let standalone = arrival.presenting(PracticeTranscriptRow.rows(for: waiting))
         let ready = waiting + [question]
         arrival = try XCTUnwrap(arrival.receiving(session(ready), now: now + .seconds(6)))
@@ -74,19 +84,41 @@ final class PracticeArrivalTests: XCTestCase {
         XCTAssertEqual(expanded.last?.note, standalone.last?.note)
         XCTAssertEqual(arrival.lateQuestionID, question.id)
         XCTAssertNil(arrival.nextStep)
-        XCTAssertEqual(arrival.scrollTarget(in: session(ready).state), learner.id)
+        let request = PracticeRequest(requestId: "second", expectedVersion: 3, action: "answer", text: "そうです")
+        let next = try XCTUnwrap(PracticeArrival(request, after: ready, previous: arrival))
+        let displayed = next.presenting(PracticeTranscriptRow.rows(for: ready))
+        XCTAssertEqual(displayed.map(\.bubbleID), expanded.map(\.bubbleID) + ["second"])
+        XCTAssertFalse(displayed.contains { $0.popReaction })
+    }
+
+    @MainActor func testEnterSendsOnlyForChatAndNeverWhileConfirmingKana() {
+        let view = JournalNativeTextView()
+        let coordinator = JournalTypingCoordinator(text: .constant(""))
+        coordinator.attach(view)
+        let start = NSRange(location: 0, length: 0)
+        XCTAssertFalse(view.consumeChatReturn("\n"))
+        var sent = 0
+        view.chatSend = { sent += 1 }
+        XCTAssertFalse(coordinator.textView(view, shouldChangeTextIn: start, replacementText: "a"))
+        XCTAssertNotNil(coordinator.composition?.state.composition)
+        XCTAssertFalse(coordinator.textView(view, shouldChangeTextIn: view.selectedRange, replacementText: "\n"))
+        XCTAssertEqual(sent, 0)
+        XCTAssertNil(coordinator.composition?.state.composition)
+        XCTAssertFalse(coordinator.textView(view, shouldChangeTextIn: view.selectedRange, replacementText: "\n"))
+        XCTAssertEqual(sent, 1)
+        coordinator.stop()
     }
 
     func testOrdinaryFeedbackAndReadySkipTheReaction() throws {
         let feedback = PracticeTurn(id: "try", role: "tutor", kind: "feedback", text: "Try again.", blocks: [], segments: [])
         var arrival = try XCTUnwrap(start()?.receiving(session([learner, feedback]), now: now))
         let step = try XCTUnwrap(arrival.nextStep)
-        XCTAssertEqual(step.instant, now)
+        XCTAssertEqual(step.instant, now + .milliseconds(320))
         arrival.advance(step)
         XCTAssertFalse(arrival.reacted)
         XCTAssertTrue(arrival.presenting(PracticeTranscriptRow.rows(for: [learner, feedback])).last?.typing == true)
-        XCTAssertEqual(start("ready")?.nextStep?.instant, now)
-        XCTAssertEqual(start("message")?.nextStep?.instant, now)
+        XCTAssertEqual(start("ready")?.nextStep?.instant, now + .milliseconds(150))
+        XCTAssertEqual(start("message")?.nextStep?.instant, now + .milliseconds(320))
     }
 
     func testNoReplayOnErrorsOrHistoryAndNoGhostDotsAfterFinalApproval() throws {
@@ -106,7 +138,7 @@ final class PracticeArrivalTests: XCTestCase {
     }
 
     private func start(_ action: String = "answer", after turns: [PracticeTurn] = []) -> PracticeArrival? {
-        let request = PracticeRequest(requestId: "answer", expectedVersion: 2, action: action, text: action == "answer" ? learner.text : nil)
+        let request = PracticeRequest(requestId: "answer", expectedVersion: 2, action: action, text: ["message", "answer"].contains(action) ? learner.text : nil)
         return PracticeArrival(request, after: turns, now: now)
     }
 

@@ -22,19 +22,24 @@ struct PracticeReplyMotion: ViewModifier {
             .onScrollPhaseChange { _, phase in
                 if phase == .interacting { manualScrollID = model.arrival?.request.requestId }
             }
-            .onChange(of: model.arrival?.phase) { _, phase in
-                if phase == .revealed { followReply() }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidChangeFrameNotification)) { _ in
+                if model.interactive && model.showsComposer { reader.scrollTo("practice-tail", anchor: .bottom) }
             }
-            .onChange(of: model.session?.state.turns.last?.id) {
-                guard model.arrival == nil, let turns = model.session?.state.turns else { return }
-                if let target = PracticeTranscriptRow.scrollTarget(for: turns) { reader.scrollTo(target, anchor: .top) }
+            .onChange(of: model.arrival?.phase) { followReply() }
+            .onChange(of: model.arrival?.lateQuestionID) {
+                if model.arrival?.lateQuestionID != nil { followReply() }
             }
+            .onChange(of: model.session?.state.turns.last?.id) { restoreScroll() }
+    }
+
+    private func restoreScroll() {
+        guard model.arrival == nil, let turns = model.session?.state.turns else { return }
+        if let target = PracticeTranscriptRow.scrollTarget(for: turns) { reader.scrollTo(target, anchor: .top) }
     }
 
     private func followReply() {
-        guard let arrival = model.arrival, arrival.request.requestId != manualScrollID,
-              let state = model.session?.state, let target = arrival.scrollTarget(in: state) else { return }
-        withAnimation(.easeInOut(duration: 0.30)) { reader.scrollTo(target, anchor: .top) }
+        guard let arrival = model.arrival, arrival.request.requestId != manualScrollID else { return }
+        withAnimation(.easeInOut(duration: arrival.phase.duration)) { reader.scrollTo("practice-tail", anchor: .bottom) }
     }
 }
 
@@ -47,8 +52,8 @@ struct PracticeBadgePop: ViewModifier {
             content.keyframeAnimator(initialValue: 0.68, trigger: appeared) { badge, scale in
                 badge.scaleEffect(scale).opacity(min(1, (scale - 0.68) * 4))
             } keyframes: { _ in
-                CubicKeyframe(1.08, duration: 0.13)
-                CubicKeyframe(1.0, duration: 0.09)
+                CubicKeyframe(1.08, duration: 0.234)
+                CubicKeyframe(1.0, duration: 0.126)
             }.onAppear { appeared = true }
         } else { content }
     }
@@ -60,10 +65,10 @@ struct PracticeTypingDots: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { clock in
             HStack(spacing: 6) {
                 ForEach(0..<3) { index in
-                    let elapsed = max(0, clock.date.timeIntervalSince(started) - Double(index) * 0.1)
-                    let lift = max(0, sin(elapsed * 2 * .pi / 0.7))
+                    let elapsed = max(0, clock.date.timeIntervalSince(started) - Double(index) * 0.13)
+                    let lift = max(0, sin(elapsed * 2 * .pi / 1.05))
                     Circle().fill(Color(red: 0.35, green: 0.46, blue: 0.57))
-                        .frame(width: 7, height: 7).offset(y: -4 * lift).opacity(0.65 + 0.35 * lift)
+                        .frame(width: 7, height: 7).offset(y: -5 * lift).opacity(0.65 + 0.35 * lift)
                 }
             }.frame(width: 50, height: 28)
         }.accessibilityHidden(true)
