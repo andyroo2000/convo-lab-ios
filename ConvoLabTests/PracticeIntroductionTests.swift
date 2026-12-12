@@ -17,11 +17,11 @@ final class PracticeIntroductionTests: XCTestCase {
 
     func testTeachingIsVisibleBeforeTypingAndRevealingTheCheckIn() {
         XCTAssertEqual(PracticeIntroduction.reading.next?.stage, .typing)
-        XCTAssertEqual(PracticeIntroduction.reading.next?.delay, .milliseconds(450))
+        XCTAssertEqual(PracticeIntroduction.reading.next?.delay, .milliseconds(600))
         XCTAssertEqual(PracticeIntroduction.typing.next?.stage, .revealing)
-        XCTAssertEqual(PracticeIntroduction.typing.next?.delay, .milliseconds(1080))
+        XCTAssertEqual(PracticeIntroduction.typing.next?.delay, .milliseconds(2200))
         XCTAssertEqual(PracticeIntroduction.revealing.next?.stage, .settled)
-        XCTAssertEqual(PracticeIntroduction.revealing.next?.delay, .milliseconds(520))
+        XCTAssertEqual(PracticeIntroduction.revealing.next?.delay, .milliseconds(400))
         XCTAssertNil(PracticeIntroduction.settled.next)
     }
 

@@ -12,7 +12,7 @@ struct PracticeBubble<Content: View>: View {
     let avatar: String?
     var reaction: String?
     var popReaction = false
-    var typing = false
+    var motion = PracticeBubbleMotion.still
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -20,7 +20,7 @@ struct PracticeBubble<Content: View>: View {
             if !learner { portrait }
             VStack(alignment: .leading, spacing: -21) {
                 VStack(alignment: .leading, spacing: 0) {
-                    if typing { PracticeTypingDots() }
+                    if motion.typingDots { PracticeTypingDots() }
                     else { content().environment(\.isPracticeBubble, true) }
                 }.padding(.horizontal, compact ? 13 : 18)
                     .padding(.vertical, 18)
@@ -28,6 +28,9 @@ struct PracticeBubble<Content: View>: View {
                     .clipShape(RoundedRectangle(cornerRadius: 18))
                     .background(learner ? PracticeStyle.green : PracticeStyle.blue, in: PracticeBubbleShape(right: learner))
                     .overlay { PracticeBubbleShape(right: learner).stroke(learner ? PracticeStyle.greenBorder : PracticeStyle.blueBorder) }
+                    .modifier(PracticeTailPop(motion: motion, learner: learner))
+                    .id(motion.surface)
+                    .transition(.identity)
                 if let reaction { reactionBadge(reaction).modifier(PracticeBadgePop(animate: popReaction)).padding(.leading, 9) }
             }
             if learner { portrait }

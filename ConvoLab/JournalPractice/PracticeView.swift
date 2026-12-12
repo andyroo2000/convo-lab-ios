@@ -53,8 +53,6 @@ struct PracticeView: View {
                 }
             }.id("practice-start").frame(maxWidth: 900).padding(.horizontal, 18)
                 .padding(.top, 24).padding(.bottom, model.showsComposer ? 12 : 24).frame(maxWidth: .infinity)
-                .animation(model.arrival == nil ? nil : .easeOut(duration: 0.32), value: model.arrival?.request.requestId)
-                .animation(model.arrival?.lateQuestionID == nil ? nil : .easeInOut(duration: 0.52), value: model.arrival?.lateQuestionID)
             Color.clear.frame(height: 1).id("practice-tail")
         }
             // Let the shared model finish opening even if the learner briefly goes back.
@@ -92,7 +90,7 @@ struct PracticeView: View {
         let rows = PracticeTranscriptRow.rows(for: turns, complete: complete)
         return ForEach(model.arrival?.presenting(rows) ?? rows, id: \.bubbleID) { row in
             transcriptBubble(row).id(row.bubbleID)
-                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: row.turn.role == "learner" ? 56 : 12)), removal: .identity))
+                .transition(.identity)
         }
     }
 
@@ -100,7 +98,7 @@ struct PracticeView: View {
         let turn = row.turn
         let learner = turn.role == "learner"
         return PracticeBubble(learner: learner, avatar: learner ? model.narratorAvatar : model.tutorAvatar,
-                              reaction: row.reaction, popReaction: row.popReaction, typing: row.typing) {
+                              reaction: row.reaction, popReaction: row.popReaction, motion: row.motion) {
             VStack(alignment: .leading, spacing: 12) {
                 if let note = row.note {
                     Text(verbatim: note).font(.custom("CrimsonPro-Regular", size: 19))
@@ -129,10 +127,9 @@ struct PracticeView: View {
             }.padding(24).background(PracticeStyle.green, in: .rect(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(PracticeStyle.greenBorder))
             if model.introduction != .reading {
-                PracticeBubble(avatar: model.tutorAvatar, typing: model.introduction == .typing) {
+                PracticeBubble(avatar: model.tutorAvatar, motion: model.introduction.motion) {
                     PracticeText(text: "Does that make sense so far?", knownKanji: knownKanji)
-                        .transition(.opacity.combined(with: .offset(y: 12)))
-                }.transition(.opacity.combined(with: .offset(y: 12)))
+                }.transition(.identity)
             }
         }
     }
