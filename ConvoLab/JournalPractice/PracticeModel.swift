@@ -89,14 +89,18 @@ final class PracticeModel {
         guard let id = practiceID else { return }
         await perform { try await self.service.practice(id) }
     }
+    var shouldWatch: Bool { !sending && error == nil && session?.busy == true }
     func watch() async {
-        while session?.busy == true && !Task.isCancelled {
+        while shouldWatch && !Task.isCancelled {
             do { try await Task.sleep(for: .seconds(1.5)); try service.checkSession() }
             catch { return }
-            guard let id = session?.id else { return }
+            guard shouldWatch, let id = session?.id else { return }
             do { await accept(try await service.practice(id)) }
             catch is CancellationError { return }
-            catch { self.error = error.localizedDescription; return }
+            catch {
+                if !Task.isCancelled { self.error = error.localizedDescription }
+                return
+            }
         }
     }
     func send(_ action: String) async {

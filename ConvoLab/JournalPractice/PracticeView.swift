@@ -27,8 +27,10 @@ struct PracticeView: View {
                 .animation(model.arrival?.lateQuestionID == nil ? nil : .easeInOut(duration: 0.52), value: model.arrival?.lateQuestionID)
             Color.clear.frame(height: 1).id("practice-tail")
         }.background(PracticeStyle.paper).navigationTitle("Practice").navigationBarTitleDisplayMode(.inline)
-            .task { await model.openPractice() }
-            .task(id: model.session?.busy == true && model.error == nil) { if model.error == nil { await model.watch() } }
+            // Let the shared model finish opening even if the learner briefly goes back.
+            // Only polling belongs to the lifetime of this screen.
+            .onAppear { Task { await model.openPractice() } }
+            .task(id: model.shouldWatch) { await model.watch() }
             .onDisappear { Task { await model.flush() } }
             .toolbar(.visible, for: .navigationBar)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { PracticeOptions(model: model) } }
