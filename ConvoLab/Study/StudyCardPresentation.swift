@@ -41,6 +41,8 @@ extension StudyCard {
 }
 
 struct StudyCardPresentation: Equatable, Sendable {
+    static let visualLabels = ["名詞", "動詞", "形容詞", "副詞", "表現"]
+
     enum TextRole: String, Sendable {
         case restoredText
         case meaning
@@ -139,14 +141,13 @@ extension StudyCard {
         let cueText = prompt.firstNonEmptyString(for: ["cueText"])
         let cueMeaning = prompt.firstNonEmptyString(for: ["cueMeaning"])
         let isMediaLed = (promptAudioURL != nil || promptImageURL != nil) && cueText == nil
-        let visualLabels = Set(["名詞", "動詞", "形容詞", "副詞", "表現"])
         let mediaLabel: String? = if
             cardType == "production",
             isMediaLed,
             promptImageURL != nil,
             promptAudioURL == nil,
             let cueMeaning,
-            visualLabels.contains(cueMeaning)
+            StudyCardPresentation.visualLabels.contains(cueMeaning)
         {
             cueMeaning.studyDisplayText
         } else {

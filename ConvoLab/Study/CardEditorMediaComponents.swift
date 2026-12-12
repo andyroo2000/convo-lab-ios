@@ -26,7 +26,7 @@ struct CardEditorImageSection: View {
     let onRegenerate: () -> Void
 
     var body: some View {
-        Section("Image") {
+        Group {
             if let stagedPhotoPreview {
                 CardEditorImagePreview(image: stagedPhotoPreview, label: "Selected photo")
             }
@@ -46,22 +46,24 @@ struct CardEditorImageSection: View {
                     .foregroundStyle(.secondary)
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Image prompt")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                TextField(
-                    "Describe the image to generate",
-                    text: $draft.imagePrompt,
-                    axis: .vertical
-                )
-                .lineLimit(2...6)
-                .disabled(isRegeneratingImage)
-                Text("\(trimmedPrompt.count)/\(maximumPromptCharacters.formatted())")
-                    .font(.caption)
-                    .foregroundStyle(
-                        trimmedPrompt.count > maximumPromptCharacters ? .red : .secondary
+            if !hasStagedPhoto, hasExistingMediaTarget || creationKind == .productionImage {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Image prompt")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    TextField(
+                        "Describe the image to generate",
+                        text: $draft.imagePrompt,
+                        axis: .vertical
                     )
+                    .lineLimit(2...6)
+                    .disabled(isRegeneratingImage)
+                    Text("\(trimmedPrompt.count)/\(maximumPromptCharacters.formatted())")
+                        .font(.caption)
+                        .foregroundStyle(
+                            trimmedPrompt.count > maximumPromptCharacters ? .red : .secondary
+                        )
+                }
             }
 
             Picker("Image placement", selection: $draft.imagePlacement) {
@@ -108,7 +110,12 @@ struct CardEditorImageSection: View {
                 }
             }
 
-            if hasExistingMediaTarget {
+            if hasStagedPhoto {
+                if creationKind == .productionImage, !hasExistingMediaTarget {
+                    Text("Add a front hint to save a new card with your photo. You can remove the hint after upload.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            } else if hasExistingMediaTarget {
                 Button {
                     draft.imagePrompt = draft.resolvedImagePrompt(maximumCharacters: maximumPromptCharacters)
                     onRegenerate()
@@ -119,7 +126,7 @@ struct CardEditorImageSection: View {
             } else {
                 Text(
                     creationKind == .productionImage
-                        ? "Tap Prepare to let learning-os fill the draft before generating its image."
+                        ? "Tap Prepare to generate an image for review."
                         : "An image can be generated after this card has synced."
                 )
                 .font(.footnote)
@@ -153,7 +160,7 @@ struct CardEditorAnswerAudioSection: View {
     let onRegenerate: () -> Void
 
     var body: some View {
-        Section("Answer audio") {
+        Group {
             if hasExistingMediaTarget {
                 if let answerAudioLocalURL {
                     Button {
@@ -210,7 +217,7 @@ struct CardEditorAnswerAudioSection: View {
             } else {
                 Text(
                     creationKind == .audioRecognition
-                        ? "Tap Prepare to let learning-os fill the draft before generating its prompt audio."
+                        ? "Tap Prepare to generate audio for review."
                         : "Audio can be generated after this card has synced."
                 )
                 .font(.footnote)

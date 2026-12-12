@@ -29,6 +29,13 @@ final class StudyCardDraftTests: XCTestCase {
         draft.imagePrompt = "A Japanese company office"
 
         XCTAssertTrue(draft.isValid(for: .productionImage))
+        XCTAssertTrue(StudyCardCreationKind.productionImage.needsPreparation(hasPhoto: false))
+        XCTAssertFalse(draft.isValid(for: .productionImage, hasStagedPhoto: true))
+        draft.cueText = "Say where you work"
+        XCTAssertTrue(draft.isValid(for: .productionImage, hasStagedPhoto: true))
+        XCTAssertFalse(StudyCardCreationKind.productionImage.needsPreparation(hasPhoto: true))
+        draft.imagePlacement = .answer
+        XCTAssertFalse(draft.isValid(for: .productionImage))
     }
 
     @MainActor
@@ -155,56 +162,22 @@ final class StudyCardDraftTests: XCTestCase {
     }
 
     @MainActor
-    func testMediaLedDraftCanSaveWithoutCueTextAndPreservesPromptMedia() {
-        let card = makeCard(
-            cardType: "recognition",
-            prompt: .object([
-                "cueAudio": media("/media/prompt.mp3"),
-                // Desktop treats a reading without cue text as orphaned prompt
-                // metadata and clears all hidden text fields on save.
-                "cueReading": .string("続[つづ]けています"),
-            ]),
-            answer: .object([
-                "expression": .string("続けています"),
-                "meaning": .string("I keep doing it."),
-            ])
-        )
-
-        let draft = StudyCardDraft(card: card)
-        let prompt = draft.prompt(merging: card.prompt)
-
-        XCTAssertTrue(draft.isMediaLedPrompt)
-        XCTAssertTrue(draft.isAudioLedPrompt)
-        XCTAssertTrue(draft.isValid)
-        XCTAssertEqual(prompt["cueText"], .null)
-        XCTAssertEqual(prompt["cueReading"], .null)
-        XCTAssertEqual(prompt["cueMeaning"], .null)
-        XCTAssertEqual(prompt["cueAudio"], card.prompt["cueAudio"])
-    }
-
-    @MainActor
-    func testAudioLedProductionRoundTripMatchesDesktopEditorContract() {
-        let card = makeCard(
-            cardType: "production",
-            prompt: .object([
-                "cueAudio": media("/media/production-prompt.mp3"),
-            ]),
-            answer: .object([
-                "expression": .string("続けています"),
-                "meaning": .string("I keep doing it."),
-            ])
-        )
-
-        let draft = StudyCardDraft(card: card)
-        let prompt = draft.prompt(merging: card.prompt)
-
-        XCTAssertTrue(draft.isMediaLedPrompt)
-        XCTAssertFalse(draft.isAudioLedPrompt)
-        XCTAssertTrue(draft.isValid)
-        XCTAssertEqual(prompt["cueText"], .string(""))
-        XCTAssertEqual(prompt["cueReading"], .null)
-        XCTAssertEqual(prompt["cueMeaning"], .null)
-        XCTAssertEqual(prompt["cueAudio"], card.prompt["cueAudio"])
+    func testMediaLedDraftKeepsPromptAudioAndReadingWithoutAddingEmptyFields() {
+        for type in ["recognition", "production"] {
+            let card = makeCard(
+                cardType: type,
+                prompt: .object([
+                    "cueAudio": media("/media/prompt.mp3"),
+                    "cueReading": .string("続[つづ]けています"),
+                ]),
+                answer: .object(["expression": .string("続けています")])
+            )
+            let draft = StudyCardDraft(card: card)
+            XCTAssertTrue(draft.isMediaLedPrompt)
+            XCTAssertEqual(draft.isAudioLedPrompt, type == "recognition")
+            XCTAssertTrue(draft.isValid)
+            XCTAssertEqual(draft.prompt(merging: card.prompt), card.prompt)
+        }
     }
 
     @MainActor
@@ -326,7 +299,7 @@ final class StudyCardDraftTests: XCTestCase {
 
         draft.imagePlacement = .none
         XCTAssertEqual(draft.prompt(merging: card.prompt)["cueImage"], .null)
-        XCTAssertEqual(draft.answer(merging: card.answer)["answerImage"], .null)
+        XCTAssertNil(draft.answer(merging: card.answer)["answerImage"])
     }
 
     @MainActor
@@ -374,6 +347,111 @@ final class StudyCardDraftTests: XCTestCase {
         XCTAssertFalse(draft.isReplacingIndependentFaceImages)
         XCTAssertEqual(draft.prompt(merging: card.prompt)["cueImage"], frontImage)
         XCTAssertEqual(draft.answer(merging: card.answer)["answerImage"], backImage)
+    }
+
+    @MainActor
+    func testListenRoundTripPlaysPromptOnlyAudioWithoutLeakingTheAnswer() {
+        let card = makeCard(
+            cardType: "recognition",
+            prompt: .object(["cueAudio": media("/listen.mp3")]),
+            answer: .object(["expression": .string("聞く"), "expressionReading": .string("聞[き]く")])
+        )
+        let draft = StudyCardDraft(card: card)
+        let mode = StudyCardCreationKind.practice(for: draft)
+        XCTAssertEqual(mode, .audioRecognition)
+        let saved = CardEditorInputs(draft: draft, kind: mode).prepared(draft, kind: mode)
+        let updated = StudyCardEditorProjection.updating(card, with: saved, at: .now).card
+        let front = CardEditorFrontPreview.front(for: saved, editing: card)
+        XCTAssertEqual(updated.prompt, card.prompt)
+        XCTAssertNil(updated.answer["answerAudio"])
+        XCTAssertTrue(updated.shouldAutoplayPromptAudio)
+        XCTAssertEqual(front.audioURL?.path, "/listen.mp3")
+        XCTAssertEqual(front.audioURL, updated.presentation.back.audioURL)
+        XCTAssertNil(front.heading)
+        XCTAssertNil(front.supportingText)
+    }
+
+    @MainActor
+    func testImageFrontAcceptsArbitraryTextAndPreservesPartOfSpeech() {
+        let card = makeCard(
+            cardType: "production",
+            prompt: .object(["cueImage": media("/front.png"), "cueMeaning": .string("動詞")]),
+            answer: .object(["expression": .string("歩く"), "meaning": .string("walk")])
+        )
+        let draft = StudyCardDraft(card: card)
+        let mode = StudyCardCreationKind.practice(for: draft)
+        XCTAssertEqual(mode, .productionImage)
+        var fields = CardEditorInputs(draft: draft, kind: mode)
+        fields.image.text = "Use the past tense."
+        let image = fields.prepared(draft, kind: mode)
+        let front = CardEditorFrontPreview.front(for: image, editing: card)
+        XCTAssertEqual(front.imageURL, card.rawPromptImageURL)
+        XCTAssertEqual(front.heading, fields.image.text)
+        XCTAssertEqual(front.supportingText, "動詞")
+        fields.image.text = ""
+        XCTAssertEqual(fields.prepared(draft, kind: mode).prompt(merging: card.prompt), card.prompt)
+    }
+
+    @MainActor
+    func testAddingImageHintDoesNotExposeHiddenMeaning() {
+        var draft = StudyCardDraft(cardType: .production)
+        draft.imagePlacement = .prompt
+        draft.currentImage = media("/front.jpg")
+        draft.answerExpression = "食べる"
+        draft.answerMeaning = "eat"
+        draft.cueMeaning = draft.answerMeaning
+        var fields = CardEditorInputs(draft: draft, kind: .productionImage)
+        fields.image.text = "What is she doing?"
+        let saved = fields.prepared(draft, kind: .productionImage)
+        let front = CardEditorFrontPreview.front(for: saved, editing: nil)
+        XCTAssertEqual(front.heading, fields.image.text)
+        XCTAssertNil(front.supportingText)
+        XCTAssertEqual(saved.answerMeaning, "eat")
+    }
+
+    @MainActor
+    func testClozeEditRestoresAnswerAndKeepsReadingHintExtensionsAndDailyAudioTarget() {
+        let prompt: JSONValue = .object([
+            "clozeText": .string("傘を{{c1::持つ}}。"),
+            "clozeAnswerText": .string("持つ"),
+            "clozeHint": .string("verb"),
+            "source": .number(17),
+        ])
+        let card = makeCard(cardType: "cloze", prompt: prompt, answer: .object(["restoredText": .string("傘を持つ。")]))
+        var draft = StudyCardDraft(card: card)
+        var fields = CardEditorInputs(draft: draft, kind: .cloze)
+        XCTAssertEqual(fields.sentence, "傘を[持つ]。")
+        fields.sentence = "傘を[持った]。"
+        draft.answerReading = "傘[かさ]を持[も]った。"
+        let saved = fields.prepared(draft, kind: .cloze)
+        let updated = saved.prompt(merging: prompt)
+        XCTAssertEqual(updated["clozeAnswerText"], .string("持った"))
+        XCTAssertEqual(updated["source"], .number(17))
+        XCTAssertEqual(saved.answerExpression, "傘を持った。")
+        let front = CardEditorFrontPreview.front(for: saved, editing: card)
+        XCTAssertEqual(front.heading, "傘[かさ]を[...]。")
+        XCTAssertEqual(front.supportingText, "verb")
+    }
+
+    @MainActor
+    func testChangingNotesDoesNotAddAnUnselectedVoiceOrExposeAConcealedImageMeaning() {
+        let card = makeCard(
+            cardType: "production",
+            prompt: .object(["cueImage": media("/front.jpg"), "cueMeaning": .string("a former gloss")]),
+            answer: .object(["expression": .string("鳥"), "meaning": .string("bird")])
+        )
+        var draft = StudyCardDraft(card: card, defaultAnswerAudioVoiceID: "default")
+        draft.notes = "A note"
+        var fields = CardEditorInputs(draft: draft, kind: .productionImage)
+        XCTAssertEqual(fields.prepared(draft, kind: .productionImage).prompt(merging: card.prompt), card.prompt)
+        fields.image.text = "Describe the animal."
+        let saved = fields.prepared(draft, kind: .productionImage)
+        let update = StudyCardEditorProjection.updating(card, with: saved, at: .now).card
+        XCTAssertNil(update.answer["answerAudioVoiceId"])
+        XCTAssertEqual(update.prompt["legacyImageCueMeaning"], card.prompt["cueMeaning"])
+        XCTAssertNil(update.presentation.front.supportingText)
+        draft.answerAudioVoiceId = "chosen"
+        XCTAssertEqual(draft.answer(merging: card.answer)["answerAudioVoiceId"], .string("chosen"))
     }
 
     @MainActor
