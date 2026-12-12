@@ -18,20 +18,19 @@ extension PracticeModel {
 
 struct PracticeOptions: View {
     let model: PracticeModel
+    let finish: () -> Void
 
     var body: some View {
-        if model.interactive, !model.asking, let state = model.session?.state {
+        if let state = model.session?.state {
             Menu {
                 Button("Ask your tutor") { model.changeReplyMode(asking: true) }
-                if state.canSkipPoint {
-                    Button("Skip to next point") {
-                        model.dismissKeyboard()
-                        Task { await model.send("next") }
-                    }
+                if state.hasNextPoint {
+                    Button("Finish for now", action: finish)
                 }
             } label: {
                 Image(systemName: "ellipsis").frame(width: 44, height: 44)
             }.accessibilityLabel("Practice options")
+                .disabled(!model.interactive || model.asking)
         }
     }
 }
