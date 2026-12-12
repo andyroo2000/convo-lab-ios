@@ -43,7 +43,14 @@ struct PracticeText: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
-        guard let width = proposal.width else { return nil }
-        return uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        guard let available = proposal.width, available.isFinite else { return nil }
+        guard context.environment.isPracticeBubble, let content = uiView.attributedText else {
+            return uiView.sizeThatFits(CGSize(width: available, height: .greatestFiniteMagnitude))
+        }
+        // UITextView takes all proposed space. Fit short messages first, then let
+        // TextKit wrap and measure the ruby and its insets at the final width.
+        let width = min(available, ceil(content.size().width) + 1)
+        let size = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        return CGSize(width: width, height: size.height)
     }
 }

@@ -52,11 +52,11 @@ struct PracticeActions: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        let teaching = model.session?.state.phase == "explanation"
-        Button(teaching ? "I understand" : "Let’s move on") {
-            Task { await model.send(teaching ? "ready" : "next") }
+        Button("Keep practicing") {
+            Task { await model.send("another") }
         }.buttonStyle(PracticeButtonStyle(secondary: true, compact: true))
-        Button("Say something else") { model.changeReplyMode(asking: true) }
-            .buttonStyle(PracticeButtonStyle(secondary: true, compact: true))
+        Button(model.session?.state.hasNextPoint == true ? "Next point" : "Finish practice") {
+            Task { await model.send("next") }
+        }.buttonStyle(PracticeButtonStyle(secondary: true, compact: true))
     }
 }

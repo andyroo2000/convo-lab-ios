@@ -11,7 +11,7 @@ extension PracticeModel {
     }
 
     var interactive: Bool {
-        guard let session, !busy, session.error == nil else { return false }
+        guard let session, !busy, error == nil, session.error == nil, introduction == .settled else { return false }
         return ["exercise", "feedback", "explanation"].contains(session.state.phase)
     }
 }
@@ -20,17 +20,13 @@ struct PracticeOptions: View {
     let model: PracticeModel
 
     var body: some View {
-        if model.interactive, !model.asking, let state = model.session?.state, state.phase != "explanation" {
+        if model.interactive, !model.asking, let state = model.session?.state {
             Menu {
-                if state.phase == "feedback" {
-                    Button("Another example, please") { Task { await model.send("another") } }
-                } else {
-                    Button("Ask your tutor") { model.changeReplyMode(asking: true) }
-                    if state.turns.contains(where: \.isConfirmation) {
-                        Button("Skip to next point") {
-                            model.dismissKeyboard()
-                            Task { await model.send("next") }
-                        }
+                Button("Ask your tutor") { model.changeReplyMode(asking: true) }
+                if state.canSkipPoint {
+                    Button("Skip to next point") {
+                        model.dismissKeyboard()
+                        Task { await model.send("next") }
                     }
                 }
             } label: {
@@ -46,7 +42,7 @@ struct PracticeKeyboardDock: ViewModifier {
     func body(content: Content) -> some View {
         content
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if model.interactive {
+                if model.interactive, model.showsComposer || model.session?.state.phase == "feedback" {
                     VStack(spacing: 6) {
                         if model.showsComposer { PracticeComposerView(model: model) }
                         else { PracticeActions(model: model) }

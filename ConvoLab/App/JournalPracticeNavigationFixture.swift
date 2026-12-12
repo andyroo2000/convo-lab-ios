@@ -8,6 +8,9 @@ nonisolated final class JournalPracticeNavigationFixture: @unchecked Sendable {
     private var phase = "topics"
     private var version = 1
     private var turns: [PracticeTurn] = []
+    private var selected: [String] = []
+    private var topicIndex = 0
+    private var pendingPolls = 0
 
     @MainActor static func seedLegacyAnswer(userID: Int) {
         guard ProcessInfo.processInfo.arguments.contains("-journal-saved-answer-fixture") else { return }
@@ -21,24 +24,35 @@ nonisolated final class JournalPracticeNavigationFixture: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         if path.hasSuffix("/turn"), let request = try? JSONDecoder().decode(PracticeRequest.self, from: Data(body.utf8)) {
             advance(request)
+        } else if pendingPolls > 0 {
+            pendingPolls -= 1
+            if pendingPolls == 0 { phase = "explanation"; version += 1 }
         }
+        let lesson = selected.indices.contains(topicIndex) && pendingPolls == 0 ? PracticeFixtureContent.lesson(for: selected[topicIndex]) : nil
         let state = PracticeState(phase: phase, topics: PracticeFixtureContent.topics, topicsReady: true,
-            topicIds: phase == "topics" ? [] : ["past"], topicIndex: 0, lesson: phase == "topics" ? nil : PracticeFixtureContent.lesson, turns: turns)
+            topicIds: selected, topicIndex: topicIndex, lesson: lesson, turns: turns)
         let session = PracticeSession(id: PracticeFixtureContent.sessionID, entryId: PracticeFixtureContent.entryID,
-            analysisId: PracticeFixtureContent.analysisID, replyRevision: 0, version: version, busy: false, error: nil, pendingText: nil, state: state)
+            analysisId: PracticeFixtureContent.analysisID, replyRevision: 0, version: version, busy: pendingPolls > 0, error: nil, pendingText: nil, state: state)
         return String(decoding: try! JSONEncoder().encode(JournalResource(data: session)), as: UTF8.self)
     }
 
     private func advance(_ request: PracticeRequest) {
         version += 1
         switch request.action {
-        case "select": phase = "explanation"
+        case "select":
+            selected = request.topicIds ?? []
+            // Return a busy session through one poll, without blocking URLProtocol or sleeping.
+            pendingPolls = 2
         case "ready", "another": phase = "exercise"; turns = [PracticeFixtureContent.question]
         case "answer":
             answer(request)
         case "message": turns.append(PracticeFixtureContent.clarification)
+        case "next" where selected.indices.contains(topicIndex + 1):
+            topicIndex += 1
+            turns = []
+            pendingPolls = 2
         case "next", "finish": phase = "complete"
-        case "restart": phase = "topics"; turns = []
+        case "restart": phase = "topics"; turns = []; selected = []; topicIndex = 0
         default: break
         }
     }

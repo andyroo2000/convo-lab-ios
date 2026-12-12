@@ -13,6 +13,8 @@ final class PracticeModel {
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private var preparing: Task<PracticeSession, Error>?
     private var attemptedWarmup = false
+    private var warmedID: String?
+    var introduction = PracticeIntroduction.settled
     private(set) var loaded = false
     var session: PracticeSession?
     var draft = PracticeDraft()
@@ -59,7 +61,7 @@ final class PracticeModel {
         guard !Task.isCancelled, loaded, !attemptedWarmup, draft.sessionID == nil, session == nil, error == nil else { return }
         attemptedWarmup = true
         // The invitation stays closed until the learner explicitly opens practice.
-        _ = try? await preparedSession()
+        warmedID = try? await preparedSession().id
     }
     private func preparedSession() async throws -> PracticeSession {
         if let preparing { return try await preparing.value }
@@ -68,13 +70,23 @@ final class PracticeModel {
         defer { preparing = nil }
         return try await task.value
     }
+    private var practiceID: String? { session?.id ?? draft.sessionID ?? warmedID }
+    func openPractice() async {
+        guard loaded, !sending else { return }
+        if practiceID != nil {
+            await refresh()
+            await portraits()
+        } else if error == nil {
+            await prepare()
+        }
+    }
     func prepare() async {
         guard loaded, !sending else { return }
         await perform { try await self.preparedSession() }
         await portraits()
     }
     func refresh() async {
-        guard let id = session?.id ?? draft.sessionID else { return }
+        guard let id = practiceID else { return }
         await perform { try await self.service.practice(id) }
     }
     func watch() async {
@@ -98,10 +110,17 @@ final class PracticeModel {
         await submitPending()
     }
     func retry() async {
-        if session == nil { await refresh() }
-        if draft.pending != nil { await submitPending(); return }
-        guard let id = session?.id else { await prepare(); return }
-        await perform { try await self.service.retryPractice(id) }
+        guard !sending else { return }
+        if draft.pending != nil {
+            if session == nil { await refresh() }
+            await submitPending()
+        } else if let session, session.error != nil {
+            await perform { try await self.service.retryPractice(session.id) }
+        } else if practiceID != nil {
+            await refresh()
+        } else {
+            await prepare()
+        }
     }
     private func submitPending() async {
         guard let id = session?.id ?? draft.sessionID, let input = draft.pending, !sending else { return }
@@ -133,7 +152,13 @@ final class PracticeModel {
     }
     private func accept(_ value: PracticeSession) async {
         if value.version >= (session?.version ?? 0) {
+            if animatesReplies, PracticeIntroduction.starts(from: session, to: value) {
+                introduction = .reading
+            }
             arrival = arrival?.receiving(value)
+            if value.state.phase == "topics", session?.state.phase != "topics" {
+                selected = Set(draft.pending?.topicIds ?? value.state.topicIds)
+            }
             session = value
             draft.sessionID = value.id
         } else { arrival = nil }

@@ -11,33 +11,27 @@ struct PracticeInvitation: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            PracticeBubble(avatar: model.tutorAvatar) {
-                VStack(alignment: .leading, spacing: 16) {
-                    PracticeText(text: "Would you like to work on a few points from this entry?", knownKanji: knownKanji)
-                    if model.session == nil {
-                        Button("Choose practice topics") { Task { await model.prepare() } }.buttonStyle(PracticeButtonStyle()).disabled(model.busy)
-                    }
-                }
+        PracticeBubble(avatar: model.tutorAvatar) {
+            VStack(alignment: .leading, spacing: 16) {
+                PracticeText(text: "Would you like to work on a few points from this entry?", knownKanji: knownKanji)
+                Button("Choose practice topics") { opened = true }
+                    .buttonStyle(PracticeButtonStyle()).disabled(!model.loaded)
             }
-            if let session = model.session, !session.busy {
-                if session.state.phase == "topics" && session.state.topicsReady {
-                    PracticeTopicsView(model: model, knownKanji: knownKanji) {
-                        Task { await model.send("select"); if model.error == nil { opened = true } }
-                    }
-                } else { Button("Open practice") { opened = true }.buttonStyle(PracticeButtonStyle()) }
-            }
-            PracticeStatus(model: model)
         }.task {
             await model.restore()
-            await model.refresh()
             async let warm: Void = model.warmTopics()
             await model.portraits()
             await warm
         }
-            .task(id: "\(opened):\(model.session?.busy == true)") { if !opened { await model.watch() } }
-            .onDisappear { Task { await model.flush() } }
-            .navigationDestination(isPresented: $opened) { PracticeView(model: model, knownKanji: knownKanji) }
+        .navigationDestination(isPresented: $opened) { PracticeView(model: model, knownKanji: knownKanji) }
+    }
+}
+
+extension PracticeModel {
+    var needsStatus: Bool {
+        guard arrival == nil else { return false }
+        if error != nil || session?.error != nil { return true }
+        return sending || session?.busy == true || draft.pending != nil
     }
 }
 
@@ -45,12 +39,15 @@ struct PracticeStatus: View {
     let model: PracticeModel
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if model.session?.busy == true || model.sending { ProgressView(model.session?.pendingText == nil ? "Your tutor is preparing your practice…" : "Your tutor is reading your reply…") }
             if let error = model.error ?? model.session?.error {
                 Text(error).foregroundStyle(.red)
                 Button("Retry") { Task { await model.retry() } }.buttonStyle(PracticeButtonStyle(secondary: true)).disabled(model.sending)
-                Button("Reload practice") { Task { await model.refresh() } }
-            } else if model.draft.pending != nil && !model.sending {
+                if model.session != nil {
+                    Button("Reload practice") { Task { await model.refresh() } }.disabled(model.sending)
+                }
+            } else if model.sending || model.session?.busy == true {
+                ProgressView(model.session?.pendingText == nil ? "Your tutor is preparing your practice…" : "Your tutor is reading your reply…")
+            } else if model.draft.pending != nil {
                 Text("Sending was interrupted. Retry to send the same response.")
                 Button("Retry") { Task { await model.retry() } }.buttonStyle(PracticeButtonStyle(secondary: true))
             }

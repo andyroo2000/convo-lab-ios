@@ -18,9 +18,15 @@ struct PracticeReplyMotion: ViewModifier {
             .onAppear { model.animatesReplies = enabled }
             .onChange(of: enabled) { _, enabled in
                 model.animatesReplies = enabled
-                if !enabled { model.arrival = nil }
+                if !enabled { endMotion() }
             }
-            .onDisappear { model.animatesReplies = false; model.arrival = nil }
+            .onDisappear { model.animatesReplies = false; endMotion() }
+            .task(id: model.introduction) { await model.advanceIntroduction() }
+            .onChange(of: model.preparation) { _, stage in
+                if stage != nil || model.session?.state.turns.isEmpty == true {
+                    reader.scrollTo("practice-start", anchor: .top)
+                }
+            }
             .onScrollPhaseChange { _, phase in
                 userScrolling = phase == .interacting || phase == .decelerating
                 if phase == .interacting { manualScrollID = model.arrival?.request.requestId }
@@ -32,7 +38,12 @@ struct PracticeReplyMotion: ViewModifier {
             .onChange(of: model.arrival?.lateQuestionID) {
                 if model.arrival?.lateQuestionID != nil { followReply() }
             }
-            .onChange(of: model.session?.state.turns.last?.id) { restoreScroll() }
+            .onChange(of: model.session?.state.turns.last?.id, initial: true) { restoreScroll() }
+    }
+
+    private func endMotion() {
+        model.arrival = nil
+        model.introduction = .settled
     }
 
     private func followKeyboard() {
@@ -42,7 +53,11 @@ struct PracticeReplyMotion: ViewModifier {
 
     private func restoreScroll() {
         guard model.arrival == nil, let turns = model.session?.state.turns else { return }
-        if let target = PracticeTranscriptRow.scrollTarget(for: turns) { reader.scrollTo(target, anchor: .top) }
+        if let target = PracticeTranscriptRow.scrollTarget(for: turns) {
+            reader.scrollTo(target, anchor: .top)
+        } else if !turns.isEmpty {
+            reader.scrollTo("practice-tail", anchor: .bottom)
+        }
     }
 
     private func followReply() {

@@ -12,18 +12,23 @@ struct PracticeView: View {
     private var practice: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                if let session = model.session {
-                    header(session.state.phase)
-                    content(session)
+                if let preparation = model.preparation {
+                    PracticePreparing(stage: preparation, avatar: model.tutorAvatar)
+                } else {
+                    if let session = model.session {
+                        header(session.state)
+                        content(session)
+                    }
+                    if model.needsStatus { PracticeStatus(model: model) }
                 }
-                if model.arrival == nil { PracticeStatus(model: model) }
-            }.frame(maxWidth: 900).padding(.horizontal, 18).padding(.vertical, 24).frame(maxWidth: .infinity)
+            }.id("practice-start").frame(maxWidth: 900).padding(.horizontal, 18)
+                .padding(.top, 24).padding(.bottom, model.showsComposer ? 12 : 24).frame(maxWidth: .infinity)
                 .animation(model.arrival == nil ? nil : .easeOut(duration: 0.32), value: model.arrival?.request.requestId)
                 .animation(model.arrival?.lateQuestionID == nil ? nil : .easeInOut(duration: 0.52), value: model.arrival?.lateQuestionID)
             Color.clear.frame(height: 1).id("practice-tail")
         }.background(PracticeStyle.paper).navigationTitle("Practice").navigationBarTitleDisplayMode(.inline)
-            .task { await model.refresh(); await model.portraits() }
-            .task(id: model.session?.busy) { await model.watch() }
+            .task { await model.openPractice() }
+            .task(id: model.session?.busy == true && model.error == nil) { if model.error == nil { await model.watch() } }
             .onDisappear { Task { await model.flush() } }
             .toolbar(.visible, for: .navigationBar)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { PracticeOptions(model: model) } }
@@ -31,11 +36,15 @@ struct PracticeView: View {
             .environment(\.colorScheme, .light)
     }
 
-    private func header(_ phase: String) -> some View {
+    private func header(_ state: PracticeState) -> some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(phase == "complete" ? "Practice finished" : "Exercises").font(.custom("CrimsonPro-SemiBold", size: 34))
+            Text(state.phase == "complete" ? "Practice finished" : state.phase == "topics" ? "Journal practice" : "Exercises")
+                .font(.custom("CrimsonPro-Regular", size: 34, relativeTo: .title).weight(.semibold))
             Spacer()
-            if !["complete", "topics"].contains(phase) { Button("Finish for now") { Task { await model.send("finish") } }.disabled(model.busy) }
+            if state.showsFinish {
+                Button("Finish for now") { Task { await model.send("finish") } }
+                    .disabled(model.busy || model.error != nil || model.session?.error != nil)
+            }
         }.foregroundStyle(Color(uiColor: JournalPopoverStyle.ink))
     }
 
@@ -45,8 +54,14 @@ struct PracticeView: View {
         }
         if session.state.phase == "explanation", let teaching = session.state.lesson?.teaching { explanation(teaching) }
         transcript(session.state.turns, complete: session.state.phase == "complete")
-        if let pending = session.pendingText, model.arrival == nil {
+        if let pending = session.pendingText ?? model.draft.pending?.text, model.arrival == nil {
             PracticeBubble(learner: true, avatar: model.narratorAvatar) { PracticeText(text: pending, knownKanji: knownKanji, learner: true) }
+        }
+        if session.state.phase == "explanation", model.interactive, !model.asking {
+            Button("Start exercise") { Task { await model.send("ready") } }
+                .buttonStyle(PracticeButtonStyle(compact: true))
+                .frame(maxWidth: .infinity)
+                .transition(.opacity)
         }
         if session.state.phase == "complete", model.arrival?.holding != true { completion }
     }
@@ -67,14 +82,13 @@ struct PracticeView: View {
             VStack(alignment: .leading, spacing: 12) {
                 if let note = row.note {
                     Text(verbatim: note).font(.custom("CrimsonPro-Regular", size: 19))
+                        .padding(.bottom, turn.isQuestion ? 12 : 0)
+                        .overlay(alignment: .bottom) { if turn.isQuestion { Divider().overlay(PracticeStyle.blueBorder) } }
                         .foregroundStyle(Color(uiColor: JournalPopoverStyle.ink))
-                    if turn.isQuestion {
-                        Rectangle().fill(PracticeStyle.blueBorder).frame(height: 1).accessibilityHidden(true)
-                        if row.needsCue {
-                            Text("Now try this one.").font(.custom("CrimsonPro-Regular", size: 19))
-                                .foregroundStyle(Color(uiColor: JournalPopoverStyle.ink))
-                        }
-                    }
+                }
+                if row.needsCue {
+                    Text("Now try this one.").font(.custom("CrimsonPro-Regular", size: 19))
+                        .foregroundStyle(Color(uiColor: JournalPopoverStyle.ink))
                 }
                 if row.note == nil || !turn.isConfirmation {
                     PracticeText(text: turn.text, knownKanji: knownKanji, learner: learner, segments: turn.segments)
@@ -92,7 +106,12 @@ struct PracticeView: View {
                 PracticeExamples(blocks: teaching.examples, knownKanji: knownKanji)
             }.padding(24).background(PracticeStyle.green, in: .rect(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(PracticeStyle.greenBorder))
-            PracticeBubble(avatar: model.tutorAvatar) { PracticeText(text: "Does that make sense so far?", knownKanji: knownKanji) }
+            if model.introduction != .reading {
+                PracticeBubble(avatar: model.tutorAvatar, typing: model.introduction == .typing) {
+                    PracticeText(text: "Does that make sense so far?", knownKanji: knownKanji)
+                        .transition(.opacity.combined(with: .offset(y: 12)))
+                }.transition(.opacity.combined(with: .offset(y: 12)))
+            }
         }
     }
 
