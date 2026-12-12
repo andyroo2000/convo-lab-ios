@@ -1,6 +1,17 @@
 import XCTest
 
 final class JournalPracticeUITests: XCTestCase {
+    private struct KanaSample {
+        let romaji: String
+        let kana: String
+
+        static let question = KanaSample(romaji: "doushite", kana: "どうして")
+        static let draft = KanaSample(romaji: "ashita", kana: "あした")
+        static let casual = KanaSample(romaji: "omoshirokatta", kana: "おもしろかった")
+        static let polite = KanaSample(romaji: "omoshirokattadesu", kana: "おもしろかったです")
+        static let incorrect = KanaSample(romaji: "omoshiroideshita", kana: "おもしろいでした")
+    }
+
     @MainActor
     func testTopicsLeadToExplanationDialogueFeedbackAndBackToJournal() {
         let app = startExercise()
@@ -13,14 +24,13 @@ final class JournalPracticeUITests: XCTestCase {
         let message = app.textViews["Your message"]
         tap(message, in: app)
         assertNoChoices(app)
-        message.typeText("doushite")
-        XCTAssertEqual(message.value as? String, "どうして")
+        typeKana(.question, into: message)
         saveScreenshot("Follow-up draft", app: app)
         tap(app.buttons["Back to choices"].firstMatch, in: app)
         XCTAssertFalse(message.exists)
         askTutor(app)
         XCTAssertTrue(message.waitForExistence(timeout: 5))
-        XCTAssertEqual(message.value as? String, "どうして")
+        XCTAssertEqual(message.value as? String, KanaSample.question.kana)
         tap(app.buttons["Back to choices"].firstMatch, in: app)
         XCTAssertFalse(message.exists)
         saveScreenshot("Journal practice feedback", app: app)
@@ -46,7 +56,7 @@ final class JournalPracticeUITests: XCTestCase {
 
     @MainActor
     func testFirstCorrectAnswerUnlocksNextPointWithoutWaitingForFeedback() {
-        let app = submitAcceptedAnswer("omoshirokattadesu", both: true)
+        let app = submitAcceptedAnswer(.polite, both: true)
         let next = app.buttons["Next point"]
         XCTAssertTrue(next.isEnabled)
         XCTAssertTrue(next.isHittable)
@@ -59,13 +69,11 @@ final class JournalPracticeUITests: XCTestCase {
     @MainActor private func checkUnsentAnswer(_ app: XCUIApplication, next: XCUIElement) {
         let answer = app.textViews["Your answer"]
         tap(answer, in: app)
-        answer.typeText("ashita")
-        let draft = answer.value as? String
-        XCTAssertEqual(draft, "あした")
+        typeKana(.draft, into: answer)
         tap(app.buttons["Practice options"], in: app)
         tap(app.buttons["Finish for now"].firstMatch, in: app)
         tap(app.alerts.buttons["Keep writing"], in: app)
-        XCTAssertEqual(answer.value as? String, draft)
+        XCTAssertEqual(answer.value as? String, KanaSample.draft.kana)
         next.tap()
         tap(app.alerts.buttons["Discard answer"], in: app)
     }
@@ -90,13 +98,12 @@ final class JournalPracticeUITests: XCTestCase {
         checkHeader(app, position: "1 / 1", title: "Past descriptions")
         checkPinnedScroll(app)
         tap(answer, in: app)
-        answer.typeText("omoshirokatta")
-        XCTAssertEqual(answer.value as? String, "おもしろかった")
+        typeKana(.casual, into: answer)
         saveScreenshot("Lesson header with keyboard and draft", app: app)
         tap(app.buttons["Back to entry"], in: app)
         tap(app.buttons["Choose practice topics"], in: app)
         XCTAssertTrue(answer.waitForExistence(timeout: 8))
-        XCTAssertEqual(answer.value as? String, "おもしろかった")
+        XCTAssertEqual(answer.value as? String, KanaSample.casual.kana)
         checkHeader(app, position: "1 / 1", title: "Past descriptions")
     }
 
@@ -134,8 +141,7 @@ final class JournalPracticeUITests: XCTestCase {
         let answer = app.textViews["Your answer"]
         tap(answer, in: app)
         assertNoChoices(app)
-        answer.typeText("omoshiroideshita")
-        XCTAssertEqual(answer.value as? String, "おもしろいでした")
+        typeKana(.incorrect, into: answer)
         tap(app.buttons["Send answer"].firstMatch, in: app)
         XCTAssertTrue(app.buttons["Keep practicing"].waitForExistence(timeout: 8))
         XCTAssertFalse(answer.exists)
@@ -155,7 +161,7 @@ final class JournalPracticeUITests: XCTestCase {
 
     @MainActor
     func testReviewedMatchShowsConfirmationAndNextQuestionTogether() {
-        let app = submitAcceptedAnswer("omoshirokattadesu")
+        let app = submitAcceptedAnswer(.polite)
         let note = app.staticTexts["That’s right, かったです marks the polite past."]
         let cue = app.staticTexts["Now try this one."]
         XCTAssertTrue(note.exists)
@@ -174,25 +180,34 @@ final class JournalPracticeUITests: XCTestCase {
 
     @MainActor
     func testAcceptedVariationShowsReactionWithoutNote() {
-        let app = submitAcceptedAnswer("omoshirokatta")
+        let app = submitAcceptedAnswer(.casual)
         XCTAssertFalse(app.staticTexts["That’s right, かったです marks the polite past."].exists)
         XCTAssertFalse(app.staticTexts["Now try this one."].exists)
     }
 
-    @MainActor private func submitAcceptedAnswer(_ romanized: String, both: Bool = false) -> XCUIApplication {
+    @MainActor private func typeKana(_ sample: KanaSample, into field: XCUIElement) {
+        field.typeText(sample.romaji)
+        // A slow simulator can still expose the last consonant when typeText returns.
+        let converted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", sample.kana), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [converted], timeout: 5), .completed,
+                       "Expected \(sample.kana), found \(field.value as? String ?? "")")
+    }
+
+    @MainActor private func submitAcceptedAnswer(
+        _ sample: KanaSample, both: Bool = false
+    ) -> XCUIApplication {
         let app = startExercise(both: both)
         let answer = app.textViews["Your answer"]
         tap(answer, in: app)
         XCTAssertFalse(app.buttons["Send answer"].exists)
         assertNoChoices(app)
-        answer.typeText(romanized)
-        let text = answer.value as? String ?? ""
+        typeKana(sample, into: answer)
         saveScreenshot("Journal practice composer", app: app)
         tap(app.buttons["Send answer"].firstMatch, in: app)
         let reaction = app.staticTexts["Correct"]
         XCTAssertTrue(reaction.waitForExistence(timeout: 8))
         XCTAssertTrue(reaction.isHittable)
-        let learner = app.textViews[text].firstMatch
+        let learner = app.textViews[sample.kana].firstMatch
         XCTAssertTrue(learner.exists)
         XCTAssertLessThan(reaction.frame.midX, learner.frame.midX)
         XCTAssertFalse(app.staticTexts["いいですね！"].exists)
