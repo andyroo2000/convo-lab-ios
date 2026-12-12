@@ -91,6 +91,16 @@ final class PracticeArrivalTests: XCTestCase {
         XCTAssertFalse(displayed.contains { $0.popReaction })
     }
 
+    @MainActor func testShiftReturnAddsALineBreakWithoutSending() throws {
+        let view = JournalWritingTextView()
+        let coordinator = JournalDeviceWritingField.Coordinator(text: .constant(""))
+        view.delegate = coordinator
+        view.chatSend = { XCTFail("A line break must never send the draft.") }
+        let command = try XCTUnwrap(view.keyCommands?.last { $0.input == "\r" && $0.modifierFlags == .shift })
+        _ = view.perform(command.action, with: command)
+        XCTAssertEqual(view.text, "\n")
+    }
+
     @MainActor func testEnterSendsOnlyForChatAndNeverWhileConfirmingKana() {
         let view = JournalNativeTextView()
         let coordinator = JournalTypingCoordinator(text: .constant(""))

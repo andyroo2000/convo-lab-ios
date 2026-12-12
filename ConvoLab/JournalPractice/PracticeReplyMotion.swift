@@ -7,6 +7,7 @@ struct PracticeReplyMotion: ViewModifier {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.scenePhase) private var scene
     @State private var manualScrollID: String?
+    @State private var userScrolling = false
 
     private var enabled: Bool {
         PracticeArrival.enabled(active: scene == .active, reduceMotion: reduceMotion, voiceOver: voiceOver)
@@ -14,22 +15,29 @@ struct PracticeReplyMotion: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: enabled, initial: true) { _, enabled in
+            .onAppear { model.animatesReplies = enabled }
+            .onChange(of: enabled) { _, enabled in
                 model.animatesReplies = enabled
                 if !enabled { model.arrival = nil }
             }
             .onDisappear { model.animatesReplies = false; model.arrival = nil }
             .onScrollPhaseChange { _, phase in
+                userScrolling = phase == .interacting || phase == .decelerating
                 if phase == .interacting { manualScrollID = model.arrival?.request.requestId }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidChangeFrameNotification)) { _ in
-                if model.interactive && model.showsComposer { reader.scrollTo("practice-tail", anchor: .bottom) }
+                followKeyboard()
             }
             .onChange(of: model.arrival?.phase) { followReply() }
             .onChange(of: model.arrival?.lateQuestionID) {
                 if model.arrival?.lateQuestionID != nil { followReply() }
             }
             .onChange(of: model.session?.state.turns.last?.id) { restoreScroll() }
+    }
+
+    private func followKeyboard() {
+        guard !userScrolling, model.interactive, model.showsComposer else { return }
+        reader.scrollTo("practice-tail", anchor: .bottom)
     }
 
     private func restoreScroll() {

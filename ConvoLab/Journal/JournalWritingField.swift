@@ -97,6 +97,12 @@ class JournalWritingTextView: UITextView {
         return (super.keyCommands ?? []) + [command]
     }
 
+    override func paste(_ sender: Any?) {
+        // UIKit also delivers a pasted newline to shouldChangeTextIn as "\n".
+        if chatSend != nil && UIPasteboard.general.string == "\n" { insertChatBreak() }
+        else { super.paste(sender) }
+    }
+
     @objc private func insertChatBreak() {
         insertingBreak = true
         defer { insertingBreak = false }
