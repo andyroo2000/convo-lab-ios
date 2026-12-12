@@ -5,8 +5,38 @@ struct PracticeView: View {
     let knownKanji: Set<Character>
     @Environment(\.dismiss) private var dismiss
 
+    @State private var edges = PracticeScrollEdges()
+
+    private var lesson: PracticeState? {
+        guard let state = model.session?.state, state.showsLesson, model.preparation == nil else { return nil }
+        return state
+    }
+
     var body: some View {
-        ScrollViewReader { reader in practice.modifier(PracticeReplyMotion(model: model, reader: reader)) }
+        VStack(spacing: 0) {
+            if let lesson {
+                PracticeLessonHeader(model: model, state: lesson, scrolled: edges.scrolled)
+                    .background(PracticeBackGesture())
+                    .zIndex(1)
+            }
+            ScrollViewReader { reader in
+                practice
+                    .onScrollGeometryChange(for: PracticeScrollEdges.self, of: { PracticeScrollEdges($0) }) { _, value in
+                        edges = value
+                    }
+                    .modifier(PracticeReplyMotion(model: model, reader: reader))
+                    .overlay(alignment: .bottom) {
+                        if edges.awayFromLatest, let lesson, !lesson.turns.isEmpty {
+                            PracticeLatestMessage(reader: reader)
+                        }
+                    }
+                    .modifier(PracticeKeyboardDock(model: model))
+            }
+        }
+        .background(PracticeStyle.paper)
+        .navigationTitle("Practice").navigationBarTitleDisplayMode(.inline)
+        .toolbar(lesson == nil ? .visible : .hidden, for: .navigationBar)
+        .environment(\.colorScheme, .light)
     }
 
     private var practice: some View {
@@ -16,7 +46,7 @@ struct PracticeView: View {
                     PracticePreparing(stage: preparation, avatar: model.tutorAvatar)
                 } else {
                     if let session = model.session {
-                        header(session.state)
+                        if !session.state.showsLesson { header(session.state) }
                         content(session)
                     }
                     if model.needsStatus { PracticeStatus(model: model) }
@@ -26,28 +56,18 @@ struct PracticeView: View {
                 .animation(model.arrival == nil ? nil : .easeOut(duration: 0.32), value: model.arrival?.request.requestId)
                 .animation(model.arrival?.lateQuestionID == nil ? nil : .easeInOut(duration: 0.52), value: model.arrival?.lateQuestionID)
             Color.clear.frame(height: 1).id("practice-tail")
-        }.background(PracticeStyle.paper).navigationTitle("Practice").navigationBarTitleDisplayMode(.inline)
+        }
             // Let the shared model finish opening even if the learner briefly goes back.
             // Only polling belongs to the lifetime of this screen.
             .onAppear { Task { await model.openPractice() } }
             .task(id: model.shouldWatch) { await model.watch() }
             .onDisappear { Task { await model.flush() } }
-            .toolbar(.visible, for: .navigationBar)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { PracticeOptions(model: model) } }
-            .modifier(PracticeKeyboardDock(model: model))
-            .environment(\.colorScheme, .light)
     }
 
     private func header(_ state: PracticeState) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(state.phase == "complete" ? "Practice finished" : state.phase == "topics" ? "Journal practice" : "Exercises")
-                .font(.custom("CrimsonPro-Regular", size: 34, relativeTo: .title).weight(.semibold))
-            Spacer()
-            if state.showsFinish {
-                Button("Finish for now") { Task { await model.send("finish") } }
-                    .disabled(model.busy || model.error != nil || model.session?.error != nil)
-            }
-        }.foregroundStyle(Color(uiColor: JournalPopoverStyle.ink))
+        Text(state.phase == "complete" ? "Practice finished" : "Journal practice")
+            .font(.custom("CrimsonPro-Regular", size: 34, relativeTo: .title).weight(.semibold))
+            .foregroundStyle(Color(uiColor: JournalPopoverStyle.ink))
     }
 
     @ViewBuilder private func content(_ session: PracticeSession) -> some View {

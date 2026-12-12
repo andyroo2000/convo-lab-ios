@@ -45,18 +45,8 @@ struct PracticeComposerView: View {
 struct PracticeActions: View {
     let model: PracticeModel
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) { buttons }
-            VStack(spacing: 10) { buttons }
-        }
-    }
-
-    @ViewBuilder private var buttons: some View {
         Button("Keep practicing") {
             Task { await model.send("another") }
-        }.buttonStyle(PracticeButtonStyle(secondary: true, compact: true))
-        Button(model.session?.state.hasNextPoint == true ? "Next point" : "Finish practice") {
-            Task { await model.send("next") }
         }.buttonStyle(PracticeButtonStyle(secondary: true, compact: true))
     }
 }

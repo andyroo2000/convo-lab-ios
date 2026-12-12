@@ -25,15 +25,23 @@ final class PracticeIntroductionTests: XCTestCase {
         XCTAssertNil(PracticeIntroduction.settled.next)
     }
 
-    func testMovesOnlyWithinTheSelectedPointsAndOnlySkipsAfterSuccess() {
-        let first = sample("exercise", turns: [confirmation]).state
-        XCTAssertTrue(first.canSkipPoint)
-        XCTAssertFalse(sample("exercise").state.canSkipPoint)
-        XCTAssertFalse(sample("exercise", index: 1, turns: [confirmation]).state.canSkipPoint)
-        XCTAssertFalse(sample("feedback", turns: [confirmation]).state.canSkipPoint)
-        XCTAssertTrue(sample("feedback").state.showsFinish)
-        XCTAssertFalse(sample("feedback", index: 1).state.showsFinish)
-        XCTAssertFalse(sample("topics").state.showsFinish)
+    func testAdvanceIsAvailableAfterSuccessOrFeedbackAndFinishOnLastPoint() {
+        XCTAssertTrue(sample("exercise", turns: [confirmation]).state.canAdvance)
+        XCTAssertTrue(sample("feedback").state.canAdvance)
+        XCTAssertFalse(sample("exercise").state.canAdvance)
+        XCTAssertFalse(sample("explanation").state.canAdvance)
+        XCTAssertFalse(sample("complete", index: 1).state.canAdvance)
+        XCTAssertFalse(sample("topics").state.showsLesson)
+        let last = sample("exercise", index: 1).state
+        XCTAssertFalse(last.hasNextPoint)
+        XCTAssertTrue(last.canAdvance)
+    }
+
+    func testHeaderUsesSelectedOrderAndFallsBackForMissingTopics() {
+        let state = sample("exercise").state
+        XCTAssertEqual(state.pointTitle, "Selected second")
+        XCTAssertEqual(sample("feedback", index: 1).state.pointTitle, "Word order")
+        XCTAssertEqual(sample("exercise", index: 9).state.pointTitle, "Practice")
     }
 
     func testPreparingAnAdditionalPointIsDistinctFromGradingAnAnswer() {
@@ -46,7 +54,8 @@ final class PracticeIntroductionTests: XCTestCase {
     private func sample(_ phase: String, index: Int = 0, busy: Bool = false, turns: [PracticeTurn] = []) -> PracticeSession {
         let lesson = PracticeLesson(teaching: PracticeTeaching(title: "Word order", explanation: "最後の", examples: []),
                                     exercise: PracticeExercise(format: "dialogue", instruction: "Reply", blocks: []))
-        let state = PracticeState(phase: phase, topics: [], topicsReady: true, topicIds: ["second", "fourth"], topicIndex: index,
+        let topics = ["first", "second"].map { PracticeTopic(id: $0, title: "Selected " + $0, kind: "grammar", reason: "") }
+        let state = PracticeState(phase: phase, topics: topics, topicsReady: true, topicIds: ["second", "fourth"], topicIndex: index,
                                   lesson: busy ? nil : lesson, turns: turns)
         return PracticeSession(id: "practice", entryId: "entry", analysisId: "analysis", replyRevision: 0, version: 1,
                                busy: busy, error: nil, pendingText: nil, state: state)

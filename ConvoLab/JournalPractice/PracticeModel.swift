@@ -126,16 +126,36 @@ final class PracticeModel {
             await prepare()
         }
     }
+    private func unsentAnswer(for input: PracticeRequest) -> String? {
+        // A retried navigation may already be showing a different question.
+        guard input.action == "next" || input.action == "finish",
+              session?.version == input.expectedVersion, session?.state.phase == "exercise", !asking else { return nil }
+        return draft.replies[step]
+    }
     private func submitPending() async {
         guard let id = session?.id ?? draft.sessionID, let input = draft.pending, !sending else { return }
         let previousStep = step
+        let unsent = unsentAnswer(for: input)
         await perform {
-            guard await self.flush() else { throw CocoaError(.fileWriteUnknown) }
+            guard await self.flush() else {
+                try Task.checkCancellation()
+                throw CocoaError(.fileWriteUnknown)
+            }
             let result = try await self.service.practiceTurn(id, input: input)
             self.draft.pending = nil
             if let text = input.text, self.draft.replies[previousStep] == text { self.draft.replies[previousStep] = "" }
+            self.clearAbandonedReplies(input, result: result, key: previousStep, unsent: unsent)
             self.asking = false
             return result
+        }
+    }
+    private func clearAbandonedReplies(_ input: PracticeRequest, result: PracticeSession, key: String, unsent: String?) {
+        guard result.error == nil, result.version >= (session?.version ?? 0) else { return }
+        if input.action == "restart" {
+            // Question identifiers can be reused in a new run of the same practice.
+            draft.replies.removeAll()
+        } else if let unsent, draft.replies[key] == unsent {
+            draft.replies[key] = nil
         }
     }
     private func perform(_ work: () async throws -> PracticeSession) async {
@@ -191,6 +211,8 @@ final class PracticeModel {
     @discardableResult func flush() async -> Bool { saving?.cancel(); return await save() }
     @discardableResult private func save() async -> Bool {
         do { try service.checkSession(); try await persistence.write(draft); return true }
+        // A new keystroke can cancel the previous save just as its debounce ends.
+        catch is CancellationError { return false }
         catch { self.error = "Your reply could not be saved on this device. Keep this screen open and retry."; return false }
     }
     func portraits() async {
