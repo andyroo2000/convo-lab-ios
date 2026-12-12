@@ -101,8 +101,9 @@ final class StudyCardEditorProjectionTests: XCTestCase {
             at: Date(timeIntervalSince1970: 200)
         )
 
-        XCTAssertEqual(projection.request.expectedRevision, 7)
-        XCTAssertEqual(projection.card.revision, 7)
+        XCTAssertEqual(normalized.answer, initialCard.answer)
+        XCTAssertEqual(projection.request.expectedRevision, 6)
+        XCTAssertEqual(projection.card.revision, 6)
     }
 
     @MainActor

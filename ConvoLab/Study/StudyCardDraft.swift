@@ -71,6 +71,8 @@ struct StudyCardDraft: Equatable, Sendable {
     var sentenceJapanese: String
     var sentenceEnglish: String
     var answerAudioVoiceId: String
+    private var unsavedVoiceDefault: String?
+    var concealedImageMeaning: String?
     var answerAudioTextOverride: String
     var imagePlacement: ImagePlacement {
         didSet {
@@ -163,6 +165,9 @@ struct StudyCardDraft: Equatable, Sendable {
             ["answerAudioVoiceId"],
             fallback: defaultAnswerAudioVoiceID
         )
+        if card.answer.firstNonEmptyString(for: ["answerAudioVoiceId"]) == nil {
+            unsavedVoiceDefault = defaultAnswerAudioVoiceID
+        }
         answerAudioTextOverride = card.answer.editorText(["answerAudioTextOverride"])
         let imageContent = Self.importedImageContent(from: card)
         originalPromptImage = imageContent.promptImage
@@ -375,17 +380,21 @@ struct StudyCardDraft: Equatable, Sendable {
         case .cloze:
             hasCanonicalClozeMarkup && !answerExpression.trimmed.isEmpty
         case .recognition, .production:
-            (isMediaLedPrompt || !cueText.trimmed.isEmpty)
-                && !answerExpression.trimmed.isEmpty
+            hasPrompt && !answerExpression.trimmed.isEmpty
         }
     }
 
-    func isValid(for creationKind: StudyCardCreationKind) -> Bool {
-        isValid
-            && (
-                creationKind != .productionImage
-                    || !imagePrompt.trimmed.isEmpty
-            )
+    private var hasPrompt: Bool {
+        isMediaLedPrompt || !cueText.trimmed.isEmpty || (cardType == .production && !cueMeaning.trimmed.isEmpty)
+    }
+
+    func isValid(for creationKind: StudyCardCreationKind, hasStagedPhoto: Bool = false) -> Bool {
+        guard isValid, !hasStagedPhoto || imagePlacement != .none else { return false }
+        guard creationKind == .productionImage else { return true }
+        // Uploads need a saved card as their target. A generated image is
+        // prepared on the draft first and can be committed without text.
+        guard imagePlacement.includesPrompt else { return false }
+        return hasStagedPhoto ? !cueText.trimmed.isEmpty : !imagePrompt.trimmed.isEmpty
     }
 
     var hasCanonicalClozeMarkup: Bool {
@@ -393,98 +402,72 @@ struct StudyCardDraft: Equatable, Sendable {
     }
 
     func prompt(merging existing: JSONValue = .object([:])) -> JSONValue {
-        let textPayload: JSONValue
-        switch cardType {
+        let textPayload = switch cardType {
         case .cloze:
-            var replacements: [String: JSONValue] = [
-                "clozeText": .string(cueText.trimmed),
-            ]
-            if let originalClozeHint {
-                if cueMeaning.trimmed != originalClozeHint.trimmed {
-                    replacements["clozeHint"] = cueMeaning.optionalJSONText(
-                        preservingNonString: existing["clozeHint"]
-                    )
-                    // clozeResolvedHint wins during presentation. Once the user
-                    // explicitly edits the displayed hint, clear that derived value
-                    // so the new manual hint is visible immediately.
-                    replacements["clozeResolvedHint"] = .null
-                }
-            } else if !cueMeaning.trimmed.isEmpty {
-                replacements["clozeHint"] = .string(cueMeaning.trimmed)
-            }
-            textPayload = existing.replacingObjectValues(replacements)
+            clozePrompt(merging: existing)
         case .recognition, .production:
-            textPayload = existing.replacingObjectValues([
-                "cueText": isAudioLedPrompt ? .null : .string(cueText.trimmed),
-                "cueReading": isAudioLedPrompt
-                    ? .null
-                    : cueReading.optionalJSONText(
-                        preservingNonString: existing["cueReading"]
-                    ),
-                "cueMeaning": isAudioLedPrompt
-                    ? .null
-                    : cueMeaning.optionalJSONText(
-                        preservingNonString: existing["cueMeaning"]
-                    ),
+            isAudioLedPrompt ? existing : existing.applyingEditorFields([
+                "cueText": cueText.optionalJSONText(preservingNonString: existing["cueText"]),
+                "cueReading": cueReading.optionalJSONText(preservingNonString: existing["cueReading"]),
+                "cueMeaning": cueMeaning.optionalJSONText(preservingNonString: existing["cueMeaning"]),
             ])
         }
         let cueImage = preservesIndependentFaceImages
             ? existing["cueImage"] ?? .null
             : imagePlacement.includesPrompt ? currentImage ?? .null : .null
-        return textPayload.replacingObjectValues(["cueImage": cueImage])
+        var updates = ["cueImage": cueImage]
+        if let concealedImageMeaning, existing["legacyImageCueMeaning"] == nil {
+            updates["legacyImageCueMeaning"] = .string(concealedImageMeaning)
+        }
+        return textPayload.applyingEditorFields(updates)
+    }
+
+    private func clozePrompt(merging existing: JSONValue) -> JSONValue {
+        var updates: [String: JSONValue] = ["clozeText": .string(cueText.trimmed)]
+        if cueMeaning.trimmed != (originalClozeHint ?? "").trimmed {
+            updates["clozeHint"] = cueMeaning.optionalJSONText(preservingNonString: existing["clozeHint"])
+            updates["clozeResolvedHint"] = .null
+        }
+        if existing["clozeText"]?.stringValue != cueText.trimmed, let edited = CardEditorCloze(cueText) {
+            updates["clozeDisplayText"] = .null
+            let previous = existing["clozeText"]?.stringValue.flatMap(CardEditorCloze.init)
+            if existing["clozeAnswerText"]?.stringValue != nil, previous?.lastTarget != edited.lastTarget {
+                updates["clozeAnswerText"] = .string(edited.lastTarget)
+            }
+        }
+        return existing.applyingEditorFields(updates)
     }
 
     func answer(merging existing: JSONValue = .object([:])) -> JSONValue {
-        let textPayload = switch cardType {
-        case .cloze:
-            existing.replacingObjectValues([
-                "restoredText": .string(answerExpression.trimmed),
-                "restoredTextReading": answerReading.optionalJSONText(
-                    preservingNonString: existing["restoredTextReading"]
-                ),
-                "meaning": answerMeaning.optionalJSONText(
-                    preservingNonString: existing["meaning"]
-                ),
-                "answerAudioVoiceId": answerAudioVoiceId.optionalJSONText(
-                    preservingNonString: existing["answerAudioVoiceId"]
-                ),
-                "answerAudioTextOverride": answerAudioTextOverride.optionalJSONText(
-                    preservingNonString: existing["answerAudioTextOverride"]
-                ),
-                "notes": notes.optionalJSONText(
-                    preservingNonString: existing["notes"]
-                ),
-            ])
-        case .recognition, .production:
-            existing.replacingObjectValues([
-                "expression": .string(answerExpression.trimmed),
-                "expressionReading": answerReading.optionalJSONText(
-                    preservingNonString: existing["expressionReading"]
-                ),
-                "meaning": answerMeaning.optionalJSONText(
-                    preservingNonString: existing["meaning"]
-                ),
-                "sentenceJp": sentenceJapanese.optionalJSONText(
-                    preservingNonString: existing["sentenceJp"]
-                ),
-                "sentenceEn": sentenceEnglish.optionalJSONText(
-                    preservingNonString: existing["sentenceEn"]
-                ),
-                "answerAudioVoiceId": answerAudioVoiceId.optionalJSONText(
-                    preservingNonString: existing["answerAudioVoiceId"]
-                ),
-                "answerAudioTextOverride": answerAudioTextOverride.optionalJSONText(
-                    preservingNonString: existing["answerAudioTextOverride"]
-                ),
-                "notes": notes.optionalJSONText(
-                    preservingNonString: existing["notes"]
-                ),
-            ])
+        var fields: [String: String] = [
+            "meaning": answerMeaning,
+            "notes": notes,
+            "answerAudioTextOverride": answerAudioTextOverride,
+        ]
+        // A default displayed by the picker isn't a saved voice preference.
+        let previousAnswer = existing.editorText(["expression", "restoredText"])
+        if unsavedVoiceDefault != answerAudioVoiceId || previousAnswer != answerExpression.trimmed {
+            fields["answerAudioVoiceId"] = answerAudioVoiceId
         }
+        switch cardType {
+        case .cloze:
+            fields["restoredText"] = answerExpression
+            fields["restoredTextReading"] = answerReading
+        case .recognition, .production:
+            fields["expression"] = answerExpression
+            fields["expressionReading"] = answerReading
+            fields["sentenceJp"] = sentenceJapanese
+            fields["sentenceEn"] = sentenceEnglish
+        }
+        var updates: [String: JSONValue] = [:]
+        for (key, value) in fields {
+            updates[key] = value.optionalJSONText(preservingNonString: existing[key])
+        }
+        let textPayload = existing.applyingEditorFields(updates)
         let answerImage = preservesIndependentFaceImages
             ? existing["answerImage"] ?? .null
             : imagePlacement.includesAnswer ? currentImage ?? .null : .null
-        return textPayload.replacingObjectValues(["answerImage": answerImage])
+        return textPayload.applyingEditorFields(["answerImage": answerImage])
     }
 }
 
@@ -506,6 +489,11 @@ private extension String {
 }
 
 private extension JSONValue {
+    // Keep sparse cards sparse. Send a clear only for a field that already exists.
+    func applyingEditorFields(_ updates: [String: JSONValue]) -> JSONValue {
+        replacingObjectValues(updates.filter { key, value in value != .null || self[key] != nil })
+    }
+
     func editorText(_ keys: [String], fallback: String = "") -> String {
         firstNonEmptyString(for: keys) ?? fallback
     }
