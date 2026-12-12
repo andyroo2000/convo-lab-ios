@@ -51,6 +51,8 @@ final class JournalTypingCoordinator: NSObject, UITextViewDelegate {
 
     func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText replacement: String) -> Bool {
         guard !updating, textView.markedTextRange == nil, let composition else { return true }
+        // A Return with an active kana conversion must reach the engine before chat can send.
+        if composition.state.composition == nil, view?.consumeChatReturn(replacement) == true { return false }
         let roman = replacement.utf16.count == 1 && "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'-".contains(replacement)
         let punctuation = [".", ",", "?", "!", "/"].contains(replacement)
         // Let UIKit perform ordinary edits, especially Delete after a commit.

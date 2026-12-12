@@ -21,7 +21,8 @@ struct JournalClarificationView: View {
                             if model.canRetry { Button("Retry") { model.retry() }.buttonStyle(JournalDraftButtonStyle()).disabled(model.busy) }
                         }
                         Button("Back to draft") { model.cancel() }.frame(minHeight: 44).underline().foregroundStyle(JournalDialogStyle.green)
-                    }.frame(maxWidth: .infinity, alignment: .leading).modifier(JournalDialogCard())
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                        .modifier(JournalDialogCard(outline: Color(uiColor: JournalPopoverStyle.tutorOutline)))
                 }
             }
         }.environment(\.colorScheme, .light)

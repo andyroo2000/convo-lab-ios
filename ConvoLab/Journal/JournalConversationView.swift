@@ -50,7 +50,7 @@ private struct JournalConversationReply: View {
                 replyContent
             }.padding(12)
                 .background(Color(red: 0.98, green: 0.99, blue: 1), in: .rect(cornerRadius: 16))
-                .overlay { RoundedRectangle(cornerRadius: 16).stroke(Color.blue.opacity(0.12)) }
+                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Color(uiColor: JournalPopoverStyle.learnerOutline)) }
                 .accessibilityElement(children: .contain).accessibilityLabel("Conversation reply")
             if last, model.analysis?.status == .ready, !model.isEditing, let analysis = model.analysis {
                 PracticeEntry(entry: model, rootID: root.id, analysis: analysis, knownKanji: knownKanji, refresh: refresh).id(analysis.id)

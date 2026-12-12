@@ -46,7 +46,7 @@ nonisolated final class JournalPracticeNavigationFixture: @unchecked Sendable {
         turns.append(PracticeTurn(id: request.requestId, role: "learner", kind: "answer", text: request.text ?? "", blocks: [], segments: []))
         let exact = request.text == "おもしろかったです"
         if exact || request.text == "おもしろかった" {
-            turns.append(PracticeTurn(id: request.requestId + "-receipt", role: "tutor", kind: "correct",
+            turns.append(PracticeTurn(id: request.requestId + "-tutor", role: "tutor", kind: "correct",
                 text: "正解[せいかい]！", blocks: [], segments: [], reinforcement: exact ? "かったです marks the polite past." : nil))
             turns.append(PracticeTurn(id: request.requestId + "-next", role: "tutor", kind: "question", text: "Describe yesterday’s dinner.", blocks: [], segments: []))
         } else {

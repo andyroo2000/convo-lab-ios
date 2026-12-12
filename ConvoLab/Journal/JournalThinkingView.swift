@@ -36,7 +36,7 @@ struct JournalThinkingView: View {
             }
         }.padding(.horizontal, 24).padding(.vertical, 32).frame(maxWidth: .infinity)
             .background(Color(red: 1, green: 0.992, blue: 0.965), in: .rect(cornerRadius: 16))
-            .overlay { RoundedRectangle(cornerRadius: 16).stroke(Color(red: 0.847, green: 0.894, blue: 0.949)) }
+            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Color(uiColor: JournalPopoverStyle.tutorOutline)) }
             .foregroundStyle(Color(uiColor: JournalPopoverStyle.ink))
             .environment(\.colorScheme, .light)
             .accessibilityIdentifier("JournalFeedbackProgress")
