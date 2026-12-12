@@ -145,20 +145,22 @@ struct CardEditorView: View {
     }
 
     var body: some View {
+        let prepared = preparedDraft
         NavigationStack {
             Form {
                 Group {
                     practiceSection
                     CardEditorFieldSections(draft: $draft, inputs: $inputs, kind: creationKind)
-                    if shouldShowPreview {
+                    if shouldShowPreview(prepared) {
                         CardEditorFrontPreview(
-                            store: store, player: player, card: card, draft: preparedDraft, kind: creationKind,
+                            store: store, player: player, card: card, draft: prepared, kind: creationKind,
                             stagedImage: draft.imagePlacement.includesPrompt ? stagedPhotoPreview : nil,
                             audioURL: answerAudioLocalURL, trackID: answerAudioTrackID
                         )
                     }
                     CardEditorOptions(draft: $draft, inputs: $inputs, kind: creationKind)
                     mediaSection
+                        .disabled(!canRegenerateMedia(prepared))
                     if card == nil, serverDraft == nil {
                         Section {
                             DisclosureGroup("Source and priority") {
@@ -251,7 +253,7 @@ struct CardEditorView: View {
                             Task { await save() }
                         }
                     }
-                    .disabled(!canSave || isBusy)
+                    .disabled(!canSave(prepared) || isBusy)
                 }
             }
             .task(id: card?.id) {
@@ -339,20 +341,19 @@ struct CardEditorView: View {
         inputs.prepared(draft, kind: creationKind)
     }
 
-    private var shouldShowPreview: Bool {
-        if creationKind == .cloze { return inputs.hasValidSentence }
-        return preparedDraft.isValid || creationKind == .audioRecognition || creationKind == .productionImage
+    private func shouldShowPreview(_ prepared: StudyCardDraft) -> Bool {
+        prepared.isValid || creationKind == .audioRecognition || creationKind == .productionImage
     }
 
-    private var canSave: Bool {
+    private func canSave(_ prepared: StudyCardDraft) -> Bool {
         guard stagedPhotoData == nil || (supportsUserPhoto && draft.imagePlacement != .none) else { return false }
         if card == nil, serverDraft == nil {
-            return preparedDraft.isValid(for: creationKind, hasStagedPhoto: stagedPhotoData != nil)
+            return prepared.isValid(for: creationKind, hasStagedPhoto: stagedPhotoData != nil)
         }
-        if creationKind == .productionImage, preparedDraft.cueText.nilIfTrimmedEmpty == nil {
-            return preparedDraft.isValid && draft.hasImage && draft.imagePlacement.includesPrompt
+        if creationKind == .productionImage, prepared.cueText.nilIfTrimmedEmpty == nil {
+            return prepared.isValid && draft.hasImage && draft.imagePlacement.includesPrompt
         }
-        return preparedDraft.isValid
+        return prepared.isValid
     }
 
     private var mediaSection: some View {
@@ -494,6 +495,7 @@ struct CardEditorView: View {
     }
 
     private func save() async {
+        guard !isBusy, canSave(preparedDraft) else { return }
         isSaving = true
         defer { isSaving = false }
         do {
@@ -692,6 +694,7 @@ struct CardEditorView: View {
     }
 
     private func regenerateAnswerAudio() async {
+        guard canRegenerateMedia(preparedDraft) else { return }
         isRegeneratingAudio = true
         errorMessage = nil
         defer { isRegeneratingAudio = false }
@@ -730,7 +733,14 @@ struct CardEditorView: View {
         }
     }
 
+    private func canRegenerateMedia(_ prepared: StudyCardDraft) -> Bool {
+        // Draft generation first PATCHes the current fields. Never send a
+        // partially bracketed sentence in place of a saved cloze.
+        serverDraft == nil || creationKind != .cloze || prepared.isValid
+    }
+
     private func regenerateImage() async {
+        guard canRegenerateMedia(preparedDraft) else { return }
         isRegeneratingImage = true
         errorMessage = nil
         defer { isRegeneratingImage = false }
