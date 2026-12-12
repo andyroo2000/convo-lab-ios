@@ -36,15 +36,19 @@ extension PracticeModel {
 nonisolated extension PracticeState {
     var hasNextPoint: Bool { topicIndex + 1 < topicIds.count }
 
-    var canSkipPoint: Bool {
-        phase == "exercise" && hasNextPoint && turns.contains(where: \.isConfirmation)
+    var showsLesson: Bool {
+        ["explanation", "exercise", "feedback"].contains(phase)
     }
 
-    var showsFinish: Bool {
-        switch phase {
-        case "feedback": hasNextPoint
-        case "exercise", "explanation": true
-        default: false
-        }
+    var pointTitle: String {
+        guard topicIds.indices.contains(topicIndex) else { return "Practice" }
+        let id = topicIds[topicIndex]
+        return topics.first { $0.id == id }?.title ?? lesson?.teaching.title ?? "Practice"
+    }
+
+    var canAdvance: Bool {
+        guard showsLesson else { return false }
+        if !hasNextPoint || phase == "feedback" { return true }
+        return phase == "exercise" && turns.contains(where: \.isConfirmation)
     }
 }

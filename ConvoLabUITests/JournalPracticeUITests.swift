@@ -5,7 +5,8 @@ final class JournalPracticeUITests: XCTestCase {
     func testTopicsLeadToExplanationDialogueFeedbackAndBackToJournal() {
         let app = startExercise()
         submitForFeedback(app)
-        XCTAssertTrue(app.buttons["Finish practice"].exists)
+        XCTAssertTrue(app.buttons["Finish practice"].isEnabled)
+        XCTAssertEqual(app.buttons.matching(identifier: "Finish practice").count, 1)
         XCTAssertFalse(app.buttons["Next point"].exists)
         XCTAssertFalse(app.staticTexts["Correct"].exists)
         askTutor(app)
@@ -33,12 +34,89 @@ final class JournalPracticeUITests: XCTestCase {
     func testFeedbackCanContinueOrAdvanceToTheOtherSelectedPoint() {
         let app = startExercise(both: true)
         submitForFeedback(app)
-        XCTAssertTrue(app.buttons["Next point"].exists)
+        XCTAssertTrue(app.buttons["Next point"].isEnabled)
+        XCTAssertEqual(app.buttons.matching(identifier: "Next point").count, 1)
         XCTAssertFalse(app.buttons["Finish practice"].exists)
         tap(app.buttons["Keep practicing"], in: app)
         submitForFeedback(app)
         tap(app.buttons["Next point"], in: app)
         checkLesson(app, title: "Talking about past experiences")
+        checkHeader(app, position: "2 / 2", title: "Past descriptions")
+    }
+
+    @MainActor
+    func testFirstCorrectAnswerUnlocksNextPointWithoutWaitingForFeedback() {
+        let app = submitAcceptedAnswer("omoshirokattadesu", both: true)
+        let next = app.buttons["Next point"]
+        XCTAssertTrue(next.isEnabled)
+        XCTAssertTrue(next.isHittable)
+        checkUnsentAnswer(app, next: next)
+        checkLesson(app, title: "Talking about past experiences")
+        checkHeader(app, position: "2 / 2", title: "Past descriptions")
+        XCTAssertFalse(app.buttons["Next point"].exists)
+    }
+
+    @MainActor private func checkUnsentAnswer(_ app: XCUIApplication, next: XCUIElement) {
+        let answer = app.textViews["Your answer"]
+        tap(answer, in: app)
+        answer.typeText("ashita")
+        let draft = answer.value as? String
+        XCTAssertEqual(draft, "あした")
+        tap(app.buttons["Practice options"], in: app)
+        tap(app.buttons["Finish for now"].firstMatch, in: app)
+        tap(app.alerts.buttons["Keep writing"], in: app)
+        XCTAssertEqual(answer.value as? String, draft)
+        next.tap()
+        tap(app.alerts.buttons["Discard answer"], in: app)
+    }
+
+    @MainActor
+    func testPinnedLessonSurvivesScrollingAndBackToEntryPreservesDraft() {
+        let app = openEntry(withHistory: true)
+        tap(app.buttons["Choose practice topics"], in: app)
+        let answer = app.textViews["Your answer"]
+        XCTAssertTrue(answer.waitForExistence(timeout: 8))
+        checkHeader(app, position: "1 / 1", title: "Past descriptions")
+        checkPinnedScroll(app)
+        tap(answer, in: app)
+        answer.typeText("omoshirokatta")
+        XCTAssertEqual(answer.value as? String, "おもしろかった")
+        saveScreenshot("Lesson header with keyboard and draft", app: app)
+        tap(app.buttons["Back to entry"], in: app)
+        tap(app.buttons["Choose practice topics"], in: app)
+        XCTAssertTrue(answer.waitForExistence(timeout: 8))
+        XCTAssertEqual(answer.value as? String, "おもしろかった")
+        checkHeader(app, position: "1 / 1", title: "Past descriptions")
+    }
+
+    @MainActor private func checkPinnedScroll(_ app: XCUIApplication) {
+        let title = app.staticTexts["PracticeLessonTitle"]
+        let question = app.textViews["Tell your friend the movie was interesting."].firstMatch
+        XCTAssertTrue(question.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let origin = title.frame.minY
+        let questionY = question.frame.minY
+        app.swipeDown()
+        let latest = app.buttons["Latest message"]
+        XCTAssertTrue(latest.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(question.frame.minY, questionY)
+        XCTAssertEqual(title.frame.minY, origin, accuracy: 2)
+        XCTAssertTrue(app.buttons["Back to entry"].isHittable)
+        XCTAssertTrue(app.buttons["Finish practice"].isHittable)
+        saveScreenshot("Pinned header and latest message", app: app)
+        latest.tap()
+        XCTAssertTrue(question.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(latest.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(title.frame.minY, origin, accuracy: 2)
+    }
+
+    @MainActor private func checkHeader(_ app: XCUIApplication, position: String, title: String) {
+        let badge = app.staticTexts["PracticeLessonPosition"]
+        XCTAssertTrue(badge.waitForExistence(timeout: 5))
+        XCTAssertEqual(badge.label, position)
+        XCTAssertEqual(app.staticTexts["PracticeLessonTitle"].label, title)
+        XCTAssertTrue(app.buttons["Back to entry"].isHittable)
+        XCTAssertTrue(app.buttons["Practice options"].isHittable)
+        XCTAssertFalse(app.buttons["Finish for now"].exists)
     }
 
     @MainActor private func submitForFeedback(_ app: XCUIApplication) {
@@ -54,7 +132,7 @@ final class JournalPracticeUITests: XCTestCase {
     }
 
     @MainActor private func assertNoChoices(_ app: XCUIApplication) {
-        for label in ["Keep practicing", "Next point", "Finish practice", "Say something else", "Start exercise"] {
+        for label in ["Keep practicing", "Say something else", "Start exercise"] {
             XCTAssertFalse(app.buttons[label].exists, label)
         }
     }
@@ -79,7 +157,7 @@ final class JournalPracticeUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Skip to next point"].exists)
         tap(ask, in: app)
         tap(app.buttons["Back to answer"].firstMatch, in: app)
-        tap(app.buttons["Finish for now"], in: app)
+        tap(app.buttons["Finish practice"], in: app)
         XCTAssertTrue(app.staticTexts["Practice finished"].waitForExistence(timeout: 5))
     }
 
@@ -90,8 +168,8 @@ final class JournalPracticeUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Now try this one."].exists)
     }
 
-    @MainActor private func submitAcceptedAnswer(_ romanized: String) -> XCUIApplication {
-        let app = startExercise()
+    @MainActor private func submitAcceptedAnswer(_ romanized: String, both: Bool = false) -> XCUIApplication {
+        let app = startExercise(both: both)
         let answer = app.textViews["Your answer"]
         tap(answer, in: app)
         XCTAssertFalse(app.buttons["Send answer"].exists)
@@ -137,8 +215,14 @@ final class JournalPracticeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Start practice"].isEnabled)
         tap(app.buttons["Start practice"], in: app)
         checkLesson(app, title: both ? "Talking politely" : "Talking about past experiences")
+        checkHeader(app, position: both ? "1 / 2" : "1 / 1", title: labels[0])
+        if both {
+            XCTAssertTrue(app.buttons["Next point"].exists)
+            XCTAssertFalse(app.buttons["Next point"].isEnabled)
+        } else { XCTAssertTrue(app.buttons["Finish practice"].exists) }
         tap(app.buttons["Start exercise"], in: app)
         XCTAssertTrue(app.textViews["Your answer"].waitForExistence(timeout: 8))
+        if both { XCTAssertFalse(app.buttons["Next point"].isEnabled) }
         XCTAssertFalse(app.textViews["Talking about past experiences"].exists)
         return app
     }
@@ -160,9 +244,10 @@ final class JournalPracticeUITests: XCTestCase {
         saveScreenshot("Explanation and tutor check-in", app: app)
     }
 
-    @MainActor private func openEntry() -> XCUIApplication {
+    @MainActor private func openEntry(withHistory: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-test-fixture", "mode-navigation", "-journal-keyboard-keep", "-journal.keyboard.mode", "builtIn"]
+        if withHistory { app.launchArguments.append("-journal-practice-history") }
         app.launch()
         XCTAssertTrue(app.buttons["app-mode-picker"].waitForExistence(timeout: 8))
         app.buttons["app-mode-picker"].tap()

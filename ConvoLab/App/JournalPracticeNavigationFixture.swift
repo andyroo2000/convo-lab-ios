@@ -12,6 +12,13 @@ nonisolated final class JournalPracticeNavigationFixture: @unchecked Sendable {
     private var topicIndex = 0
     private var pendingPolls = 0
 
+    private init() {
+        guard ProcessInfo.processInfo.arguments.contains("-journal-practice-history") else { return }
+        selected = ["past"]
+        phase = "exercise"
+        turns = PracticeFixtureContent.history()
+    }
+
     @MainActor static func seedLegacyAnswer(userID: Int) {
         guard ProcessInfo.processInfo.arguments.contains("-journal-saved-answer-fixture") else { return }
         let directory = JournalDraftStorage(userID: userID).directory
