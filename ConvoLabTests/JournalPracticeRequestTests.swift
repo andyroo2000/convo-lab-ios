@@ -62,18 +62,25 @@ final class JournalPracticeRequestTests: XCTestCase {
         XCTAssertEqual(model.session?.version, 7)
         XCTAssertEqual(model.reply, "書きかけの答え")
     }
-    func testRefreshAndRetryDoNotInterruptAnInFlightOperation() async {
+    func testReopeningBusyPracticeDoesNotRaceAnInFlightRequest() async {
         let model = await makeModel()
-        model.session = session(version: 4)
+        model.session = session(version: 4, busy: true)
         model.sending = true
         MockURLProtocol.handler = { _ in
             XCTFail("An in-flight operation must finish before another starts")
             throw URLError(.cancelled)
         }
+        await model.openPractice()
         await model.refresh()
         await model.retry()
+        await model.watch()
         XCTAssertTrue(model.sending)
+        XCTAssertFalse(model.shouldWatch)
         XCTAssertEqual(model.session?.version, 4)
+        model.sending = false
+        XCTAssertTrue(model.shouldWatch)
+        model.error = "Offline"
+        XCTAssertFalse(model.shouldWatch)
     }
     func testFailedSaveKeepsTheAnswerAndSpecificRecoveryMessageWithoutSending() async throws {
         let model = await makeModel()
@@ -132,6 +139,68 @@ final class JournalPracticeRequestTests: XCTestCase {
         XCTAssertNotNil(model.error)
     }
 
+    func testFinishedWarmupOpensFreshStateWithoutPreparingTwice() async throws {
+        let model = await makeModel()
+        let warmed = try JSONEncoder().encode(JournalResource(data: session(version: 1)))
+        let current = try JSONEncoder().encode(JournalResource(data: session(version: 2)))
+        let prepared = expectation(description: "Warm-up posts once")
+        MockURLProtocol.handler = { request in
+            if request.httpMethod == "POST" { prepared.fulfill() }
+            let data = request.httpMethod == "POST" ? warmed : current
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        await model.warmTopics()
+        XCTAssertNil(model.session)
+        await model.openPractice()
+        await fulfillment(of: [prepared], timeout: 2)
+        XCTAssertEqual(model.session?.version, 2)
+        XCTAssertNil(model.error)
+        XCTAssertEqual(model.introduction, .settled)
+    }
+
+    func testRetryAfterOfflineResumeOnlyReloadsTheSavedPractice() async throws {
+        let model = await makeModel()
+        model.draft.sessionID = entryID
+        await model.openPractice()
+        XCTAssertNotNil(model.error)
+        XCTAssertNil(model.preparation)
+        let current = try JSONEncoder().encode(JournalResource(data: session(version: 3)))
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, current)
+        }
+        await model.retry()
+        XCTAssertNil(model.error)
+        XCTAssertEqual(model.session?.version, 3)
+    }
+
+    func testPreparingDuringSelectionGivesWayToRecoveryOnFailure() async throws {
+        let model = await makeModel()
+        let state = PracticeState(phase: "topics", topics: [PracticeTopic(id: "second", title: "B", kind: "optional", reason: "Word order")],
+                                  topicsReady: true, topicIds: [], topicIndex: 0, lesson: nil, turns: [])
+        model.session = PracticeSession(id: entryID, entryId: entryID, analysisId: analysisID, replyRevision: 0,
+                                        version: 1, busy: false, error: nil, pendingText: nil, state: state)
+        model.selected = ["second"]
+        let deferred = LockedDeferredResponse()
+        let started = expectation(description: "Selecting a point")
+        MockURLProtocol.deferredHandler = { _, completion in
+            deferred.hold(completion)
+            started.fulfill()
+        }
+        defer { MockURLProtocol.deferredHandler = nil }
+        let submit = Task { await model.send("select") }
+        await fulfillment(of: [started], timeout: 3)
+        XCTAssertEqual(model.preparation, .lesson)
+        XCTAssertFalse(model.interactive)
+        deferred.succeed(with: (HTTPURLResponse(url: URL(string: "https://journal.test")!, statusCode: 503,
+                                              httpVersion: nil, headerFields: nil)!, Data()))
+        await submit.value
+        XCTAssertNotNil(model.error)
+        XCTAssertNil(model.preparation)
+        XCTAssertEqual(model.draft.pending?.topicIds, ["second"])
+        XCTAssertEqual(model.selected, ["second"])
+    }
+
     private func makeModel() async -> PracticeModel {
         let entry = JournalEntryModel(id: entryID, store: store)
         let analysis = JournalAnalysis(id: analysisID, sourceVersion: 1, status: .ready, result: nil, error: nil, updatedAt: "")
@@ -139,8 +208,8 @@ final class JournalPracticeRequestTests: XCTestCase {
         await model.restore()
         return model
     }
-    private func session(version: Int) -> PracticeSession {
-        PracticeSession(id: entryID, entryId: entryID, analysisId: analysisID, replyRevision: 0, version: version, busy: false, error: nil, pendingText: nil,
+    private func session(version: Int, busy: Bool = false) -> PracticeSession {
+        PracticeSession(id: entryID, entryId: entryID, analysisId: analysisID, replyRevision: 0, version: version, busy: busy, error: nil, pendingText: nil,
             state: PracticeState(phase: "exercise", topics: [], topicsReady: true, topicIds: [], topicIndex: 0, lesson: nil, turns: []))
     }
     nonisolated private static func body(_ request: URLRequest) throws -> Data {

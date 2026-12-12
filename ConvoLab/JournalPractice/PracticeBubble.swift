@@ -1,8 +1,13 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var isPracticeBubble = false
+}
+
 struct PracticeBubble<Content: View>: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
-    private var portraitWidth: CGFloat { sizeClass == .compact ? 54 : 76 }
+    private var compact: Bool { sizeClass == .compact }
+    private var portraitWidth: CGFloat { compact ? 46 : 76 }
     var learner = false
     let avatar: String?
     var reaction: String?
@@ -11,13 +16,14 @@ struct PracticeBubble<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        HStack(alignment: .top, spacing: 16) {
+        HStack(alignment: .top, spacing: compact ? 14 : 16) {
             if !learner { portrait }
             VStack(alignment: .leading, spacing: -21) {
                 VStack(alignment: .leading, spacing: 0) {
                     if typing { PracticeTypingDots() }
-                    else { content().frame(maxWidth: .infinity, alignment: .leading) }
-                }.padding(18)
+                    else { content().environment(\.isPracticeBubble, true) }
+                }.padding(.horizontal, compact ? 13 : 18)
+                    .padding(.vertical, 18)
                     .padding(.bottom, reaction == nil ? 0 : 6)
                     .clipShape(RoundedRectangle(cornerRadius: 18))
                     .background(learner ? PracticeStyle.green : PracticeStyle.blue, in: PracticeBubbleShape(right: learner))
@@ -26,6 +32,8 @@ struct PracticeBubble<Content: View>: View {
             }
             if learner { portrait }
         }
+        .padding(learner ? .leading : .trailing, compact ? 20 : 76)
+        .frame(maxWidth: .infinity, alignment: learner ? .trailing : .leading)
     }
 
     private func reactionBadge(_ emoji: String) -> some View {

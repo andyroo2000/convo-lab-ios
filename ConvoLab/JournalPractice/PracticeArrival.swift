@@ -39,7 +39,7 @@ nonisolated struct PracticeArrival {
     }
 
     init?(_ request: PracticeRequest, after turns: [PracticeTurn], previous: Self? = nil, now: Instant = .now) {
-        guard ["ready", "answer", "message", "next", "another"].contains(request.action) else { return nil }
+        guard ["ready", "answer", "message", "another"].contains(request.action) else { return nil }
         self.request = request
         history = Set(turns.map(\.id))
         presentationIDs = previous?.presentationIDs ?? [:]
