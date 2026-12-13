@@ -296,16 +296,19 @@ final class JournalPracticeUITests: XCTestCase {
         let previous = app.textViews[previousTurn].firstMatch
         XCTAssertFalse(app.descendants(matching: .any)["PracticePreparing"].firstMatch.exists)
         XCTAssertTrue(previous.exists)
-        let transition = app.textViews["Nice, let’s take a look at the next point."].firstMatch
-        XCTAssertTrue(transition.waitForExistence(timeout: 12))
+        let transition = "Nice, let’s take a look at the next point."
+        XCTAssertTrue(app.textViews[transition].firstMatch.waitForExistence(timeout: 12))
         saveScreenshot("Tutor introduces the next point", app: app)
         let title = "Talking about past experiences"
         checkLesson(app, title: title)
         checkHeader(app, position: "2 / 2", title: "Past descriptions")
         XCTAssertFalse(app.buttons["Next point"].exists)
         XCTAssertEqual(messages("Talking politely", in: app).count, 1)
-        XCTAssertLessThan(previous.frame.maxY, transition.frame.minY)
-        XCTAssertLessThan(transition.frame.maxY, app.textViews[title].firstMatch.frame.minY)
+        // Once the new notes scroll into view, earlier text views can have a null frame.
+        // Check the reading order of all three messages, including the offscreen ones.
+        let expected = [previousTurn, transition, title]
+        let sequence = app.textViews.matching(NSPredicate(format: "value IN %@", expected))
+        XCTAssertEqual(sequence.allElementsBoundByIndex.map(\.label), expected)
         let window = app.windows.firstMatch.frame
         if window.height > window.width {
             XCTAssertLessThanOrEqual(app.buttons["Start exercise"].frame.maxY, window.maxY)
