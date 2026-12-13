@@ -188,6 +188,7 @@ final class StudyStore {
     var clozeOfflinePreparationErrors: [String: String] = [:]
     var clozeSkippedTargetIDs: Set<String> = []
     var clozeSessionGrades: [String: String] = [:]
+    var clozeLessonRetries: [String: ClozeOfflineEvent] = [:]
     var invalidatedClozeReviewIDs: Set<String> = []
     var sessionFailedCardIDs: Set<String> = [] {
         didSet { reviewQueueCache.invalidate() }
@@ -221,6 +222,7 @@ final class StudyStore {
         guard lessonSessionIsPresented else { return }
         if let presentationID, activeLessonPresentationID != presentationID { return }
         studySurfaceRevision += 1
+        clearClozeLessonRetries()
         lessonSessionIsPresented = false
         activeLessonPresentationID = nil
         activeLessonCohortID = nil
@@ -450,6 +452,7 @@ final class StudyStore {
         clozeSessionGrades = [:]
         invalidatedClozeReviewIDs = []
         sessionFailedCardIDs = []
+        clozeLessonRetries = [:]
         sessionKind = "reviews"
         studySurfaceRevision += 1
         lessonSessionIsPresented = false

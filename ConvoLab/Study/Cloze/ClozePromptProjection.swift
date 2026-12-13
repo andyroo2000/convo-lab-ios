@@ -6,10 +6,17 @@ enum ClozePromptProjection {
         let context: ClozePreparedSnapshot.Context?
         let rotationAfterGrade: ClozePreparedSnapshot.Rotation
         let repeating: Bool
+
+        func validateRetry(of previous: ClozeOfflineEvent?) throws {
+            guard let previous else { return }
+            guard context?.id == previous.contextId, context?.revision == previous.contextRevision else {
+                throw ClozeProjectionError.unavailable
+            }
+        }
     }
 
     static func select(lease: ClozePreparedLease, progress: ClozeLocalProgress, cardID: String,
-                       at date: Date, practice: Bool) throws -> Selection {
+                       at date: Date, practice: Bool, practiceContextID: String? = nil) throws -> Selection {
         guard lease.id == progress.leaseID, lease.issuedAt <= date, date <= lease.expiresAt,
               let card = progress.cards[cardID] else { throw ClozeProjectionError.unavailable }
         guard !["suspended", "buried"].contains(card.state.queueState) else { throw ClozeProjectionError.unavailable }
@@ -20,7 +27,7 @@ enum ClozePromptProjection {
         }
         var snapshot = lease.snapshot
         snapshot.rotation = progress.rotation
-        let repeatID = progress.repeatingContext(card: card, at: date, timeZone: snapshot.target.timeZone)
+        let repeatID = practiceContextID ?? progress.repeatingContext(card: card, at: date, timeZone: snapshot.target.timeZone)
         guard let context = ClozeRotation.next(snapshot: &snapshot, repeating: repeatID) else { throw ClozeProjectionError.unavailable }
         return Selection(card: frozenCard(card, context: context), context: context,
             rotationAfterGrade: snapshot.rotation,

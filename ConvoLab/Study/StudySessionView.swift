@@ -71,6 +71,8 @@ struct StudySessionView: View {
         _wrapUpSummary = State(initialValue: StudySessionWrapUpSummary.build(from: []))
     }
 
+    private static let gradeConfirmationDuration: Duration = .milliseconds(650)
+
     private var selectedGrade: ReviewRating? { gradeFeedback?.rating ?? store.masteryAnimation?.rating }
 
     private var card: StudyCard? {
@@ -90,6 +92,7 @@ struct StudySessionView: View {
         if mode == .lessons, allowsLessonDismissal {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Close") { dismiss() }
+                    .disabled(selectedGrade != nil)
                     .accessibilityIdentifier("StudyCloseLessonButton")
             }
         }
@@ -121,6 +124,10 @@ struct StudySessionView: View {
 
     private var showsCardHeader: Bool {
         card != nil && card?.requiresClozeAttempt != true && !lessonPreview && !practiceComplete && (practiceMode || !displayingCompletion)
+    }
+
+    private var showsLessonSheet: Bool {
+        lessonPreview && !loadingLessons && lessonLoadErrorMessage == nil && store.cards.indices.contains(lessonPreviewIndex)
     }
 
     private var queueCounts: StudyQueueCountsView {
@@ -162,7 +169,9 @@ struct StudySessionView: View {
         } else if practiceComplete {
             practiceCompleteContent
         } else if let card, card.requiresClozeAttempt {
-            ClozeStudyReviewView(store: store, player: player, card: card, practice: practiceMode, lesson: mode == .lessons) { result, rating in
+            ClozeStudyReviewView(store: store, player: player, card: card, practice: practiceMode,
+                                 lesson: mode == .lessons, queueCounts: queueCounts) { result, rating in
+                gradeFeedback = (card, rating)
                 completeClozeReview(result, rating: rating)
             }
             .id("\(card.id):\(clozePresentationID)")
@@ -262,7 +271,7 @@ struct StudySessionView: View {
         .preference(key: AppSessionFocusKey.self, value: [appModeDestination: !displayingCompletion])
         .toolbarBackground(StudyWashiStyle.desk, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
-        .toolbar(showsCardHeader ? .hidden : .visible, for: .navigationBar)
+        .toolbar(showsCardHeader || showsLessonSheet ? .hidden : .visible, for: .navigationBar)
         .toolbar { lessonDismissToolbar }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -340,9 +349,14 @@ struct StudySessionView: View {
         selectedGrade == nil && submittingReviewCardIDs.isEmpty && submittingCardActionIDs.isEmpty && store.masteryAnimation == nil
     }
 
+    private var showsEndSession: Bool {
+        if mode == .lessons { return showsLessonSheet || !allowsLessonDismissal }
+        return !displayingCompletion && !practiceMode
+    }
+
     @ViewBuilder
     private var endSessionControl: some View {
-        if mode == .reviews ? !displayingCompletion && !practiceMode : !allowsLessonDismissal {
+        if showsEndSession {
             Button {
                 if mode == .reviews { endReviewSession() }
                 else { player.stop(); dismiss() }
@@ -538,88 +552,13 @@ struct StudySessionView: View {
                 systemImage: "sparkles",
                 description: Text("There are no cards waiting for a lesson.")
             )
-        } else {
-            ScrollView {
-                VStack(spacing: 16) {
-                    Text("Preview this lesson")
-                        .font(.title2.bold())
-                    Text("Study this batch first. The quiz contains only these cards.")
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                    if store.cards.indices.contains(lessonPreviewIndex) {
-                        let previewCard = store.cards[lessonPreviewIndex]
-                        VStack(spacing: 8) {
-                            Text(
-                                "Card \(lessonPreviewIndex + 1) of \(store.cards.count)"
-                            )
-                            .font(.caption.bold())
-                            .foregroundStyle(.secondary)
-                            if previewCard.requiresClozeAttempt {
-                                ClozeLessonPreviewView(store: store, player: player, card: previewCard) { ready in
-                                    lessonNavigation(ready: ready)
-                                }
-                                .id(previewCard.id)
-                            } else {
-                                ordinaryLessonCard(previewCard)
-                                lessonNavigation(ready: true)
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(.white.opacity(0.8), in: .rect(cornerRadius: 16))
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func ordinaryLessonCard(_ previewCard: StudyCard) -> some View {
-        if let heading = previewCard.presentation.back.heading ?? previewCard.presentation.front.heading {
-            StudyRubyText(heading, knownKanji: store.knownKanji, pointSize: 28, weight: .semibold,
-                          color: UIColor(StudyWashiStyle.ink), readingColor: UIColor(StudyWashiStyle.secondaryInk))
-        }
-        lessonAudioButton(for: previewCard)
-        ForEach(previewCard.presentation.back.textBlocks.prefix(2)) { block in
-            Text(block.text).multilineTextAlignment(.center).foregroundStyle(StudyWashiStyle.ink)
-        }
-    }
-
-    private func lessonNavigation(ready: Bool) -> some View {
-        HStack {
-            Button("Previous") { lessonPreviewIndex = max(0, lessonPreviewIndex - 1) }
-                .disabled(lessonPreviewIndex == 0)
-            Spacer()
-            if lessonPreviewIndex == store.cards.count - 1 {
-                Button("Start Quiz") { lessonPreview = false }
-                    .buttonStyle(.borderedProminent).tint(.green).disabled(!ready)
-            } else {
-                Button("Next") { lessonPreviewIndex = min(store.cards.count - 1, lessonPreviewIndex + 1) }
-                    .buttonStyle(.borderedProminent).tint(.green).disabled(!ready)
-            }
-        }
-        .controlSize(.large)
-    }
-
-    @ViewBuilder
-    private func lessonAudioButton(for card: StudyCard) -> some View {
-        if let audioURL = card.audioURL {
-            let trackID = "study-lesson-\(card.id)"
-            StudyCardAudioButton(
-                remoteURL: audioURL,
-                trackID: trackID,
-                label: "Play card audio",
-                autoplay: false,
-                store: store,
-                player: player
+        } else if store.cards.indices.contains(lessonPreviewIndex) {
+            let previewCard = store.cards[lessonPreviewIndex]
+            StudyLessonPreviewView(
+                store: store, player: player, card: previewCard, index: $lessonPreviewIndex,
+                startQuiz: { lessonPreview = false }, endControl: { endSessionControl }
             )
-            .keyboardShortcut(.space, modifiers: [])
-            .accessibilityIdentifier("StudyLessonAudioButton")
-            .accessibilityValue(player.isCurrent(trackID) && player.isPlaying ? "Playing" : "Not playing")
-            .id("\(card.id)|\(audioURL.absoluteString)")
-            .onDisappear {
-                if player.isCurrent(trackID) { player.stop() }
-            }
+            .id(previewCard.id)
         }
     }
 
@@ -910,10 +849,16 @@ struct StudySessionView: View {
         )
     }
 
+    private var repeatsMisses: Bool { practiceMode || mode == .lessons }
+
     private func completeClozeReview(_ result: ClozeLocalGradeResult, rating: ReviewRating) {
+        if rating == .again && repeatsMisses {
+            batchRetryIDs.insert(result.before.id)
+        } else {
+            batchRetryIDs.remove(result.before.id)
+        }
         if practiceMode {
             practiceCards = StudySessionPracticeQueue.applying(rating, to: practiceCards ?? [])
-            clozePresentationID = UUID()
         } else if !result.practice {
             pushUndo(.grade(eventID: result.event.attemptId, cardBefore: result.before, wasBatchRetry: false))
             reviewHistory.records.append(StudySessionReviewRecord(
@@ -921,15 +866,22 @@ struct StudySessionView: View {
                 rating: rating, durationMilliseconds: Int(cardTimer.duration(at: .now) * 1_000),
                 reviewedAt: result.event.reviewedAt ?? .now))
         }
-        resetCardTimer()
+        let presentation = clozePresentationID
+        Task {
+            try? await Task.sleep(for: Self.gradeConfirmationDuration)
+            guard clozePresentationID == presentation, gradeFeedback != nil else { return }
+            clozePresentationID = UUID()
+            gradeFeedback = nil
+            resetCardTimer()
+        }
     }
 
     private func submitGrade(_ rating: ReviewRating, card: StudyCard) {
         guard !card.requiresClozeAttempt, showingAnswer, selectedGrade == nil, submittingReviewCardIDs.isEmpty else { return }
         player.stop()
-        if rating == .again, practiceMode || mode == .lessons { batchRetryIDs.insert(card.id) }
+        if rating == .again && repeatsMisses { batchRetryIDs.insert(card.id) }
         gradeFeedback = (card, rating)
-        let confirmationEnds = ContinuousClock.now + .milliseconds(650)
+        let confirmationEnds = ContinuousClock.now + Self.gradeConfirmationDuration
         let repeatingLesson = mode == .lessons && rating == .again
         if practiceMode || repeatingLesson {
             Task {

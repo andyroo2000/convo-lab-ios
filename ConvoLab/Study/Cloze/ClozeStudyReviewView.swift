@@ -6,6 +6,7 @@ struct ClozeStudyReviewView: View {
     let card: StudyCard
     let practice: Bool
     var lesson = false
+    let queueCounts: StudyQueueCountsView
     let completed: (ClozeLocalGradeResult, ReviewRating) -> Void
     @State private var session = ClozeReviewSession()
     @State private var confirmsRecovery = false
@@ -43,7 +44,7 @@ struct ClozeStudyReviewView: View {
                 Text(error).font(.callout).foregroundStyle(.red)
             }
         }
-        .disabled(session.busy || recovering)
+        .disabled(session.busy || recovering || session.confirmedRating != nil)
         .task(id: card.id) { await begin() }
         .onDisappear { session.stop(); player.stop() }
         .confirmationDialog("Recover stored reviews?", isPresented: $confirmsRecovery, titleVisibility: .visible) {
@@ -56,6 +57,7 @@ struct ClozeStudyReviewView: View {
     private var header: some View {
         HStack {
             Text("Rotating review").font(.caption).foregroundStyle(.secondary)
+            if lesson { queueCounts }
             Spacer()
             Menu {
                 if session.prompt?.event.contextId != nil {
@@ -91,7 +93,9 @@ struct ClozeStudyReviewView: View {
     private var grades: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 72))], spacing: 8) {
             ForEach(ReviewRating.allCases, id: \.rawValue) { rating in
-                Button(rating.rawValue.capitalized) { grade(rating) }.buttonStyle(.bordered)
+                Button(rating.rawValue.capitalized) { grade(rating) }
+                    .buttonStyle(StudyWashiGradeButtonStyle(rating: rating, selected: session.confirmedRating == rating))
+                    .accessibilityAddTraits(session.confirmedRating == rating ? .isSelected : [])
             }
         }
     }

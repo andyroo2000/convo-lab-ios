@@ -57,6 +57,12 @@ final class ClozeLessonFlowTests: XCTestCase {
         XCTAssertTrue(quiz.revealed)
         XCTAssertEqual(store.clozeStudy.outbox.state.pending.count, 2)
         let graded = try quiz.grade(.good, store: store)
+        XCTAssertEqual(quiz.confirmedRating, .good)
+        XCTAssertTrue(quiz.completed)
+        XCTAssertEqual(quiz.prompt?.event.attemptId, taught.event.attemptId)
+        XCTAssertTrue(quiz.revealed, "Keep the rated answer visible during confirmation")
+        XCTAssertThrowsError(try quiz.grade(.easy, store: store))
+        XCTAssertEqual(quiz.confirmedRating, .good)
         XCTAssertFalse(graded.practice)
         XCTAssertEqual(graded.event.attemptId, taught.event.attemptId)
         XCTAssertNotNil(graded.after.state.introducedAt)
@@ -64,6 +70,80 @@ final class ClozeLessonFlowTests: XCTestCase {
         XCTAssertEqual(try store.reviewOutbox.pendingDeliverableCount(), 0)
         XCTAssertEqual(store.clozeStudy.outbox.state.pending.count, 3)
         XCTAssertTrue(store.cards.isEmpty)
+    }
+
+    @MainActor
+    func testLastMissRepeatsSameSentenceUntilPassedWithoutAnotherScheduledReview() async throws {
+        let fixture = try ClozeReviewFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let card = try prepareLesson(fixture)
+        let store = fixture.store
+        let box = store.clozeStudy.outbox
+        let quiz = ClozeReviewSession()
+        await quiz.begin(card: card, practice: false, store: store, lesson: true)
+        try quiz.reveal(store: store)
+        let miss = try quiz.grade(.again, store: store)
+        XCTAssertFalse(miss.practice)
+        let scheduled = try XCTUnwrap(box.state.progress["lesson-lease"])
+        try box.update { $0.progress["lesson-lease"]?.requiresRefresh = true }
+        for grade in [ReviewRating.again, .good] {
+            XCTAssertEqual(store.cards.map(\.id), [card.id])
+            let queued = try XCTUnwrap(store.cards.first)
+            await quiz.begin(card: queued, practice: false, store: store, lesson: true)
+            XCTAssertFalse(quiz.revealed)
+            XCTAssertEqual(quiz.prompt?.event.contextId, miss.event.contextId)
+            XCTAssertEqual(quiz.prompt?.card.prompt, miss.before.prompt)
+            try quiz.reveal(store: store)
+            let retry = try quiz.grade(grade, store: store)
+            XCTAssertTrue(retry.practice)
+            XCTAssertEqual(retry.event.kind, .practice)
+            XCTAssertEqual(box.state.progress["lesson-lease"]?.cards, scheduled.cards)
+            XCTAssertEqual(box.state.progress["lesson-lease"]?.rotation.remainingContextIds, scheduled.rotation.remainingContextIds)
+        }
+        XCTAssertEqual(store.clozeSessionGrades.count, 1)
+        XCTAssertTrue(store.cards.isEmpty)
+        XCTAssertTrue(store.clozeLessonRetries.isEmpty)
+    }
+
+    @MainActor
+    func testInterruptedRetryDoesNotBlockTheNextScheduledReview() async throws {
+        let fixture = try ClozeReviewFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let store = fixture.store
+        let card = try prepareLesson(fixture)
+        let quiz = ClozeReviewSession()
+        await quiz.begin(card: card, practice: false, store: store, lesson: true)
+        try quiz.reveal(store: store)
+        _ = try quiz.grade(.again, store: store)
+        await quiz.begin(card: card, practice: false, store: store, lesson: true)
+        let retry = try XCTUnwrap(quiz.prompt)
+        XCTAssertTrue(retry.isLessonRetry == true)
+        store.deactivate()
+        store.activate(userID: 1)
+        let outbox = store.clozeStudy.outbox
+        XCTAssertNil(outbox.state.prompts["target"])
+        XCTAssertTrue(outbox.state.pending.contains { $0.event.id == retry.event.id })
+        let next = try outbox.begin(targetID: "target", cardID: "card", at: .now.addingTimeInterval(3 * 86400))
+        XCTAssertEqual(next.event.kind, .review)
+    }
+
+    @MainActor
+    func testLeavingLessonDropsOnlyTheOpenPracticePrompt() async throws {
+        let fixture = try ClozeReviewFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let store = fixture.store
+        XCTAssertTrue(store.beginLessonSessionPresentation(pileID: nil))
+        let card = try prepareLesson(fixture)
+        let quiz = ClozeReviewSession()
+        await quiz.begin(card: card, practice: false, store: store, lesson: true)
+        try quiz.reveal(store: store)
+        let miss = try quiz.grade(.again, store: store)
+        await quiz.begin(card: card, practice: false, store: store, lesson: true)
+        XCTAssertEqual(quiz.prompt?.event.kind, .practice)
+        store.endLessonSessionPresentation()
+        XCTAssertTrue(store.clozeLessonRetries.isEmpty)
+        XCTAssertNil(store.clozeStudy.outbox.state.prompts["target"])
+        XCTAssertTrue(store.clozeStudy.outbox.state.pending.contains { $0.event.id == miss.event.id })
     }
 
     func testScopeEncodingAndCapabilityRoutesMatchTheLessonQueueContract() throws {

@@ -17,7 +17,12 @@ extension ClozeOfflineOutbox {
         try begin(targetID: targetID, cardID: cardID, kind: .lesson, at: date)
     }
 
-    private func begin(targetID: String, cardID: String, kind: ClozeOfflineEvent.Kind, at date: Date) throws -> ClozeFrozenPrompt {
+    func beginLessonRetry(targetID: String, previous: ClozeOfflineEvent) throws -> ClozeFrozenPrompt {
+        try begin(targetID: targetID, cardID: previous.cardId, kind: .practice, at: .now, repeating: previous)
+    }
+
+    private func begin(targetID: String, cardID: String, kind: ClozeOfflineEvent.Kind,
+                       at date: Date, repeating previous: ClozeOfflineEvent? = nil) throws -> ClozeFrozenPrompt {
         let date = ISO8601Milliseconds.canonicalDate(date)
         if let existing = state.prompts[targetID] {
             guard existing.event.cardId == cardID, existing.event.kind == kind else { throw ClozeProjectionError.unavailable }
@@ -27,13 +32,15 @@ extension ClozeOfflineOutbox {
         let prepared = try lease(leaseID)
         var progress = try state.progress[leaseID] ?? ClozeLocalProgress(lease: prepared)
         if kind == .lesson, progress.cards[cardID]?.state.queueState != "new" { throw ClozeProjectionError.unavailable }
-        let selection = try ClozePromptProjection.select(lease: prepared, progress: progress, cardID: cardID, at: date, practice: kind == .practice)
+        let selection = try ClozePromptProjection.select(lease: prepared, progress: progress, cardID: cardID,
+            at: date, practice: kind == .practice, practiceContextID: previous?.contextId)
+        try selection.validateRetry(of: previous)
         let event = ClozeOfflineEvent(id: ClientIdentifier.ulid().lowercased(), attemptId: ClientIdentifier.ulid().lowercased(), cardId: cardID,
             contextId: selection.context?.id, contextRevision: selection.context?.revision,
             kind: kind, shownAt: date, timeZone: prepared.snapshot.target.timeZone)
         let prompt = ClozeFrozenPrompt(targetID: targetID, leaseID: leaseID, card: selection.card, event: event,
             rotationAfterGrade: selection.rotationAfterGrade, sameDayRelearning: selection.repeating,
-            previousFamilyExposedAt: progress.exposures.values.map(\.exposedAt).max())
+            previousFamilyExposedAt: progress.exposures.values.map(\.exposedAt).max(), isLessonRetry: previous != nil)
         progress.expose(event, at: date, target: prepared.snapshot.target)
         try update {
             $0.progress[leaseID] = progress

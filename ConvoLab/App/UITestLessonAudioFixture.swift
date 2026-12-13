@@ -11,6 +11,7 @@ struct UITestLessonAudioFixture: View {
                 .safeAreaInset(edge: .bottom) {
                     Text("Playback probe")
                         .font(.caption2)
+                        .foregroundStyle(.clear)
                         .accessibilityIdentifier("LessonFixturePlayback")
                         .accessibilityValue(playbackDescription)
                 }
@@ -44,7 +45,11 @@ private final class LessonAudioFixtureComposition {
         )
         api.setAccessToken("lesson-audio-fixture")
         let media = MediaCache(initialUserID: -209, api: api, context: container.mainContext)
-        store = StudyStore(initialUserID: -209, api: api, context: container.mainContext, mediaCache: media)
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        store = StudyStore(initialUserID: -209, api: api, context: container.mainContext, mediaCache: media, clozeStorageRoot: root)
+        if LessonAudioFixtureProtocol.rotatingQuiz {
+            try! LessonAudioFixtureProtocol.prepareRotatingQuiz(store: store)
+        }
     }
 }
 
@@ -76,9 +81,44 @@ private nonisolated final class LessonAudioFixtureProtocol: URLProtocol, @unchec
         client?.urlProtocolDidFinishLoading(self)
     }
 
+    static var rotatingQuiz: Bool { ProcessInfo.processInfo.arguments.contains("-ui-test-rotating-quiz") }
+
+    private static var firstCard: [String: Any] {
+        var first = card(id: "first", type: "production", audio: "first.wav")
+        if rotatingQuiz {
+            first["clozeTargetId"] = "fixture-target"
+            first["cardType"] = "cloze"
+            first["requiredReviewCapability"] = "rotating_cloze_online_v1"
+        }
+        return first
+    }
+
+    @MainActor
+    static func prepareRotatingQuiz(store: StudyStore) throws {
+        let item = try StorageCodec.decoder.decode(StudyCard.self, from: JSONSerialization.data(withJSONObject: firstCard))
+        let at = ISO8601Milliseconds.canonicalDate(Date.now.addingTimeInterval(-60))
+        let run = try StorageCodec.decoder.decode(JSONValue.self, from: StorageCodec.encoder.encode(ClozeProductionRun()))
+        let target = ClozeTarget(id: "fixture-target", label: "元気", sense: "well", timeZone: "UTC",
+            policy: .object([:]), policyVersion: 1, evidence: .object(["productionRun": run]),
+            cards: [.init(id: item.id, kind: "production", dueAt: nil, role: "production", policyReason: nil, availableAt: at)])
+        let context = ClozePreparedSnapshot.Context(id: "context", revision: 1, evidenceVersion: 1,
+            bundle: .init(prompt: .object(["clozeText": .string("犬は{{c1::元気}}です。")]),
+                          answer: .object(["expression": .string("犬は元気です。")])))
+        let lease = ClozePreparedLease(id: "fixture-lease", issuedAt: at, expiresAt: at.addingTimeInterval(86400),
+            snapshot: .init(version: 1, target: target, productionCardId: item.id,
+                rotation: .init(cycle: 1, remainingContextIds: [context.id], lastContextId: nil),
+                cards: [.init(id: item.id, card: item, schedule: .object([:]), contentRevision: 1)],
+                contexts: [context], exposures: []))
+        let box = store.clozeStudy.outbox
+        try box.cache(lease)
+        var progress = try ClozeLocalProgress(lease: lease)
+        progress.introductions[item.id] = at
+        try box.update { $0.progress[lease.id] = progress }
+    }
+
     private static var lessonResponse: Data {
         let cards = [
-            card(id: "first", type: "production", audio: "first.wav"),
+            firstCard,
             card(id: "silent", type: "recognition", audio: nil),
             card(id: "unavailable", type: "cloze", audio: "unavailable.wav"),
             card(id: "last", type: "cloze", audio: "last.wav"),
@@ -93,12 +133,18 @@ private nonisolated final class LessonAudioFixtureProtocol: URLProtocol, @unchec
 
     private static func card(id: String, type: String, audio: String?) -> [String: Any] {
         var answer: [String: Any] = ["expression": "日本語", "meaning": "Fixture \(id)"]
+        var cloze = "犬は{{c1::元気}}です。"
+        if id == "last" {
+            cloze = "日本は{{c1::やはり}}東京が一番おもしろいと思います。"
+            answer["restoredText"] = "日本はやはり東京が一番おもしろいと思います。"
+            answer["meaning"] = "I think Tokyo really is the most interesting place in Japan."
+        }
         if let audio {
             answer["answerAudio"] = ["url": "https://lesson-audio.ui-tests.invalid/audio/\(audio)"]
         }
         return [
             "id": id, "cardType": type,
-            "prompt": ["cueText": "Preview \(id)", "clozeText": "犬は{{c1::元気}}です。"],
+            "prompt": ["cueText": "Preview \(id)", "clozeText": cloze],
             "answer": answer,
             "state": ["queueState": "new", "scheduler": [:], "source": [:]],
             "answerAudioSource": audio == nil ? "missing" : "imported",

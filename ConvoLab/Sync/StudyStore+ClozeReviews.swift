@@ -8,6 +8,10 @@ extension StudyStore {
     func beginClozeReview(card: StudyCard, practice: Bool, lesson: Bool = false) async throws -> ClozeFrozenPrompt {
         try requirePersistentWrites()
         guard let target = card.clozeTargetId else { throw ClozeProjectionError.unavailable }
+        if lesson, !practice, let retry = clozeLessonRetries[target], retry.cardId == card.reviewCardID {
+            // The lesson already owns a valid bundle, even if passive sync has requested a refresh.
+            return try clozeStudy.outbox.beginLessonRetry(targetID: target, previous: retry)
+        }
         let lease = try await clozeStudy.prepare(targetID: target)
         if card.state.queueState == "new", !practice {
             try await clozeStudy.reserveIntroduction(lease: lease, cardID: card.reviewCardID, scope: lesson ? clozeLessonScope : nil)
@@ -16,7 +20,7 @@ extension StudyStore {
         return try clozeStudy.outbox.begin(targetID: target, cardID: card.reviewCardID, practice: practice)
     }
 
-    func gradeClozeReview(targetID: String, rating: ReviewRating) throws -> ClozeLocalGradeResult {
+    func gradeClozeReview(targetID: String, rating: ReviewRating, lessonQuiz: Bool = false) throws -> ClozeLocalGradeResult {
         try requirePersistentWrites()
         guard let userID = activeUserID else { throw CancellationError() }
         let result = try clozeStudy.outbox.grade(targetID: targetID, rating: rating)
@@ -34,7 +38,20 @@ extension StudyStore {
             } catch { storageWriteErrorMessage = error.localizedDescription }
         }
         cards.removeAll { $0.clozeTargetId == targetID }
+        if lessonQuiz {
+            clozeLessonRetries[targetID] = rating == .again ? result.event : nil
+            if rating == .again { cards.append(result.before) }
+        }
         return result
+    }
+
+    func clearClozeLessonRetries() {
+        let outbox = clozeStudy.outbox
+        for target in clozeLessonRetries.keys where outbox.state.prompts[target]?.event.kind == .practice {
+            do { try outbox.abandon(targetID: target) }
+            catch { storageWriteErrorMessage = error.localizedDescription }
+        }
+        clozeLessonRetries.removeAll()
     }
 
     func flushClozeReviews() async throws {
@@ -96,6 +113,7 @@ extension StudyStore {
 
     func closeClozePrompt(targetID: String) throws {
         try clozeStudy.outbox.abandon(targetID: targetID)
+        clozeLessonRetries.removeValue(forKey: targetID)
         clozeSkippedTargetIDs.insert(targetID)
         cards.removeAll { $0.clozeTargetId == targetID }
     }
@@ -103,6 +121,7 @@ extension StudyStore {
     func reportClozeContext(targetID: String) throws {
         try requirePersistentWrites()
         try clozeStudy.outbox.report(targetID: targetID)
+        clozeLessonRetries.removeValue(forKey: targetID)
         clozeSkippedTargetIDs.insert(targetID)
         cards.removeAll { $0.clozeTargetId == targetID }
     }

@@ -17,9 +17,9 @@ struct StudyCardAudioButton: View {
             guard let localURL else { return }
             player.play(url: localURL, trackID: trackID)
         } label: {
-            StudySpeakerIcon(playing: playing)
+            StudyLessonReplayLabel(playing: playing)
         }
-        .buttonStyle(StudyWashiAudioButtonStyle(playing: playing))
+        .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityValue(playing ? "Playing" : "Not playing")
         .disabled(localURL == nil || player.isBlockedByLongFormAudio)
@@ -30,16 +30,18 @@ struct StudyCardAudioButton: View {
                 ? "Audio is not available offline."
                 : "Plays downloaded study audio."
         )
-        .task(id: "\(trackID)|autoplay:\(autoplay)") {
-            didAttemptLoad = false
-            localURL = nil
-            let resolvedURL = await store.playableMediaURL(for: remoteURL)
-            guard !Task.isCancelled else { return }
-            localURL = resolvedURL
-            didAttemptLoad = true
-            if autoplay, let resolvedURL {
-                player.play(url: resolvedURL, trackID: trackID)
-            }
+        .task(id: "\(trackID)|autoplay:\(autoplay)") { await loadAudio() }
+    }
+
+    private func loadAudio() async {
+        didAttemptLoad = false
+        localURL = nil
+        let resolvedURL = await store.playableMediaURL(for: remoteURL)
+        guard !Task.isCancelled else { return }
+        localURL = resolvedURL
+        didAttemptLoad = true
+        if autoplay, let resolvedURL {
+            player.play(url: resolvedURL, trackID: trackID)
         }
     }
 }
