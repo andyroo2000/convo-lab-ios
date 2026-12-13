@@ -6,6 +6,7 @@ final class ClozeReviewSession {
     private(set) var prompt: ClozeFrozenPrompt?
     private(set) var busy = false
     private(set) var confirmedRating: ReviewRating?
+    private(set) var unavailableRetry: (target: String, attempt: String)?
     private(set) var completed = false
     private(set) var completionMessage = "Review saved"
     var error: String?
@@ -21,6 +22,7 @@ final class ClozeReviewSession {
         busy = true
         prompt = nil
         confirmedRating = nil
+        unavailableRetry = nil
         completed = false
         completionMessage = "Review saved"
         error = nil
@@ -37,8 +39,18 @@ final class ClozeReviewSession {
             accountGeneration = account
         } catch {
             guard generation == current, store.accountActivationGeneration == account else { return }
-            self.error = error.localizedDescription
+            recordFailure(error, card: card, store: store)
         }
+    }
+
+    private func recordFailure(_ failure: Error, card: StudyCard, store: StudyStore) {
+        error = failure.localizedDescription
+        guard lessonQuiz, let target = card.clozeTargetId,
+              let retry = store.clozeLessonRetries[target], retry.cardId == card.reviewCardID,
+              store.clozeStudy.outbox.state.prompts[target] == nil else { return }
+        accountGeneration = store.accountActivationGeneration
+        unavailableRetry = (target, retry.attemptId)
+        error = "This example is unavailable. Your last rating is saved."
     }
 
     func reveal(store: StudyStore) throws {
@@ -71,8 +83,15 @@ final class ClozeReviewSession {
     }
 
     func close(store: StudyStore) throws {
-        let frozen = try currentPrompt(store: store)
-        try store.closeClozePrompt(targetID: frozen.targetID)
+        if let retry = unavailableRetry {
+            guard accountGeneration == store.accountActivationGeneration,
+                  store.clozeLessonRetries[retry.target]?.attemptId == retry.attempt,
+                  store.clozeStudy.outbox.state.prompts[retry.target] == nil else { throw ClozeProjectionError.unavailable }
+            try store.closeClozePrompt(targetID: retry.target)
+        } else {
+            let frozen = try currentPrompt(store: store)
+            try store.closeClozePrompt(targetID: frozen.targetID)
+        }
         stop()
     }
 
@@ -86,6 +105,7 @@ final class ClozeReviewSession {
 
     func stop() {
         confirmedRating = nil
+        unavailableRetry = nil
         generation += 1
         prompt = nil
         busy = false

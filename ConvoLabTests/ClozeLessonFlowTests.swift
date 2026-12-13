@@ -119,6 +119,7 @@ final class ClozeLessonFlowTests: XCTestCase {
         let retry = try XCTUnwrap(quiz.prompt)
         XCTAssertTrue(retry.isLessonRetry == true)
         store.deactivate()
+        XCTAssertTrue(store.clozeLessonRetries.isEmpty)
         store.activate(userID: 1)
         let outbox = store.clozeStudy.outbox
         XCTAssertNil(outbox.state.prompts["target"])
@@ -144,6 +145,49 @@ final class ClozeLessonFlowTests: XCTestCase {
         XCTAssertTrue(store.clozeLessonRetries.isEmpty)
         XCTAssertNil(store.clozeStudy.outbox.state.prompts["target"])
         XCTAssertTrue(store.clozeStudy.outbox.state.pending.contains { $0.event.id == miss.event.id })
+        let next = try store.clozeStudy.outbox.begin(targetID: "target", cardID: "card", at: .now.addingTimeInterval(3 * 86400))
+        XCTAssertEqual(next.event.kind, .review)
+    }
+
+    @MainActor
+    func testExpiredOrChangedRetryAllowsExplicitSkipWithoutGradingAnotherSentence() async throws {
+        for expired in [true, false] {
+            let fixture = try ClozeReviewFixture()
+            defer { try? FileManager.default.removeItem(at: fixture.root) }
+            let card = try prepareLesson(fixture)
+            let store = fixture.store
+            let quiz = ClozeReviewSession()
+            await quiz.begin(card: card, practice: false, store: store, lesson: true)
+            try quiz.reveal(store: store)
+            _ = try quiz.grade(.again, store: store)
+            try replaceAcknowledgedBundle(fixture, expired: expired)
+
+            await quiz.begin(card: card, practice: false, store: store, lesson: true)
+            XCTAssertNil(quiz.prompt)
+            XCTAssertNotNil(quiz.unavailableRetry)
+            XCTAssertEqual(store.cards.count, 1)
+            XCTAssertThrowsError(try quiz.grade(.good, store: store))
+            try quiz.close(store: store)
+            XCTAssertTrue(store.cards.isEmpty)
+            XCTAssertTrue(store.clozeLessonRetries.isEmpty)
+            XCTAssertTrue(store.clozeStudy.outbox.state.pending.isEmpty)
+        }
+    }
+
+    @MainActor
+    private func replaceAcknowledgedBundle(_ fixture: ClozeReviewFixture, expired: Bool) throws {
+        let box = fixture.store.clozeStudy.outbox
+        try box.update { $0.pending = [] }
+        let source = fixture.lease.snapshot
+        let contexts = source.contexts.map {
+            ClozePreparedSnapshot.Context(id: $0.id, revision: expired ? $0.revision : $0.revision + 1,
+                                          evidenceVersion: $0.evidenceVersion, bundle: $0.bundle)
+        }
+        let snapshot = ClozePreparedSnapshot(version: source.version, target: source.target,
+            productionCardId: source.productionCardId, rotation: source.rotation, cards: source.cards,
+            contexts: contexts, exposures: source.exposures)
+        try box.cache(.init(id: "replacement", issuedAt: fixture.lease.issuedAt,
+            expiresAt: expired ? .now.addingTimeInterval(-1) : fixture.lease.expiresAt, snapshot: snapshot))
     }
 
     func testScopeEncodingAndCapabilityRoutesMatchTheLessonQueueContract() throws {

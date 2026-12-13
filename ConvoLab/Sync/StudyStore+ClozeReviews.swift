@@ -47,7 +47,7 @@ extension StudyStore {
 
     func clearClozeLessonRetries() {
         let outbox = clozeStudy.outbox
-        for target in clozeLessonRetries.keys where outbox.state.prompts[target]?.event.kind == .practice {
+        for target in clozeLessonRetries.keys where outbox.state.prompts[target]?.isLessonRetry == true {
             do { try outbox.abandon(targetID: target) }
             catch { storageWriteErrorMessage = error.localizedDescription }
         }

@@ -39,6 +39,9 @@ struct ClozeStudyReviewView: View {
                 ProgressView("Preparing review…")
             } else {
                 Button("Retry review") { Task { await begin() } }
+                if session.unavailableRetry != nil {
+                    Button("Skip this example") { close() }
+                }
             }
             if let error = session.error {
                 Text(error).font(.callout).foregroundStyle(.red)
