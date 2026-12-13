@@ -7,11 +7,36 @@ nonisolated struct JournalTutor: Codable, Identifiable, Equatable, Sendable {
     let avatar: String
     var avatarUrl: String? = nil
 }
+
+nonisolated enum JournalFeedbackLevel: String, Codable, CaseIterable, Sendable {
+    case gentle, balanced, thorough
+}
+
 nonisolated struct JournalTutorPreferences: Codable, Sendable {
-    let selectedId: String?
+    var selectedId: String?
     let tutors: [JournalTutor]
+    var feedbackLevel: JournalFeedbackLevel
+
+    init(selectedId: String?, tutors: [JournalTutor], feedbackLevel: JournalFeedbackLevel = .balanced) {
+        self.selectedId = selectedId
+        self.tutors = tutors
+        self.feedbackLevel = feedbackLevel
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        selectedId = try values.decodeIfPresent(String.self, forKey: .selectedId)
+        tutors = try values.decode([JournalTutor].self, forKey: .tutors)
+        feedbackLevel = try values.decodeIfPresent(JournalFeedbackLevel.self, forKey: .feedbackLevel) ?? .balanced
+    }
+
+    var summary: String {
+        let name = tutors.first { $0.id == selectedId }?.name
+        return [name, feedbackLevel.rawValue.capitalized].compactMap { $0 }.joined(separator: " · ")
+    }
 }
 nonisolated struct JournalTutorChoice: Encodable, Sendable { let tutorId: String }
+nonisolated struct JournalFeedbackChoice: Encodable, Sendable { let feedbackLevel: JournalFeedbackLevel }
 nonisolated struct JournalQuestionInput: Encodable, Sendable {
     let analysisId: String
     let replyId: String?

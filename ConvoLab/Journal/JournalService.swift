@@ -125,6 +125,11 @@ struct JournalService {
         return value.data
     }
 
+    func chooseFeedbackLevel(_ level: JournalFeedbackLevel) async throws -> JournalTutorPreferences {
+        let value: JournalResource<JournalTutorPreferences> = try await request("/api/journal/tutor", method: "PUT", body: JournalFeedbackChoice(feedbackLevel: level))
+        return value.data
+    }
+
     func prepareQuestion(entryID: String, input: JournalQuestionInput) async throws -> JournalTutorQuestion {
         let value: JournalResource<JournalTutorQuestion> = try await request(path(entryID) + "/question", method: "POST", body: input)
         return value.data

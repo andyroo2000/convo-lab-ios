@@ -20,30 +20,42 @@ final class JournalTutorUITests: XCTestCase {
         XCTAssertLessThan(contents.frame.height, 50)
         XCTAssertTrue(contents.isHittable)
         for _ in 0..<4 { app.swipeDown() }
-        let preview = XCTAttachment(screenshot: app.screenshot())
-        preview.name = "Generous Journal with illustrated tutor"
-        preview.lifetime = .keepAlways
-        add(preview)
+        capture(app, "Generous Journal with illustrated tutor")
+        XCTAssertFalse(app.buttons["JournalTutor"].exists)
         app.buttons["app-account-menu"].tap()
-        app.buttons["Choose your tutor"].tap()
+        app.buttons["JournalTutor"].tap()
         let ren = app.buttons["Ren"]
         XCTAssertTrue(ren.waitForExistence(timeout: 5))
-        let heading = app.staticTexts["Choose your tutor"]
-        XCTAssertGreaterThan(heading.frame.minY, app.frame.height / 2)
-        XCTAssertLessThan(app.frame.maxY - ren.frame.maxY, 120)
-        XCTAssertTrue(app.buttons["Close tutor picker"].isHittable)
+        XCTAssertTrue(app.staticTexts["Tutor preferences"].exists)
+        XCTAssertTrue(app.buttons["Hana"].isSelected)
+        XCTAssertTrue(app.buttons["Balanced"].isSelected)
+        XCTAssertTrue(app.buttons["Gentle"].isHittable)
+        XCTAssertTrue(app.buttons["Thorough"].isHittable)
         XCTAssertFalse(app.staticTexts["Ren"].exists)
+        capture(app, "Tutor preferences before changing either setting")
         ren.tap()
+        app.buttons["Gentle"].tap()
+        XCTAssertTrue(app.buttons["Gentle"].isSelected)
+        app.buttons["Thorough"].tap()
+        XCTAssertTrue(ren.isSelected)
+        let close = app.buttons["Close tutor preferences"]
+        XCTAssertTrue(close.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        close.tap()
         XCTAssertTrue(portrait.waitForExistence(timeout: 5))
         app.buttons["app-account-menu"].tap()
-        app.buttons["Choose your tutor"].tap()
+        let menu = app.buttons["JournalTutor"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        XCTAssertEqual(menu.label, "Tutor preferences")
+        let saved = NSPredicate(format: "value == %@", "Ren · Thorough")
+        wait(for: [expectation(for: saved, evaluatedWith: menu)], timeout: 5)
+        XCTAssertLessThan(menu.frame.height, 66)
+        capture(app, "Tutor preferences in the account menu")
+        menu.tap()
         XCTAssertTrue(ren.waitForExistence(timeout: 5))
         XCTAssertTrue(ren.isSelected)
+        XCTAssertTrue(app.buttons["Thorough"].isSelected)
         XCTAssertFalse(app.staticTexts["Ren (M)"].exists)
-        let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = "Journal tutor picker keeps the existing question with Hana"
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        capture(app, "Saved tutor preferences")
     }
     @MainActor
     func testWritingOnTutorReplyPaperUsesSelectedJapaneseInput() {
