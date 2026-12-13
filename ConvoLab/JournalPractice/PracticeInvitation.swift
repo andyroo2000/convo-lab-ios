@@ -31,6 +31,7 @@ extension PracticeModel {
     var needsStatus: Bool {
         guard arrival == nil else { return false }
         if error != nil || session?.error != nil { return true }
+        if introduction != .settled { return false }
         return sending || session?.busy == true || draft.pending != nil
     }
 }

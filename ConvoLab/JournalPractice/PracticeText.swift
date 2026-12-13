@@ -6,6 +6,7 @@ struct PracticeText: UIViewRepresentable {
     let knownKanji: Set<Character>
     var learner = false
     var segments: [JournalSegment] = []
+    var heading = false
     @Environment(\.journalTypography) private var typography
 
     func makeUIView(context: Context) -> UITextView {
@@ -18,8 +19,15 @@ struct PracticeText: UIViewRepresentable {
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
-        let size = typography.size
-        let font = learner ? typography.unscaledFont : (UIFont(name: "CrimsonPro-Regular", size: size + 2) ?? .systemFont(ofSize: size))
+        let content = attributedText(using: typography)
+        view.attributedText = content
+        view.accessibilityLabel = content.string
+    }
+
+    func attributedText(using style: JournalTypography) -> NSAttributedString {
+        let size = heading ? style.size + 4 : style.size
+        let font = learner ? style.unscaledFont : tutorFont(size: size)
+        let japanese = style.unscaledFont.withSize(size)
         let pieces = segments.isEmpty ? [JournalSegment(text: text, reading: text, kind: .plain, suggestion: nil, suggestionReading: nil, explanation: nil, explanationReading: nil)] : segments
         let content = NSMutableAttributedString()
         for piece in pieces {
@@ -27,13 +35,18 @@ struct PracticeText: UIViewRepresentable {
             let value = NSMutableAttributedString(attributedString: document.attributedString(pointSize: size, weight: .regular,
                 color: learner ? UIColor(red: 0.22, green: 0.35, blue: 0.18, alpha: 1) : JournalPopoverStyle.ink,
                 alignment: .left, extraLineSpacing: 6, font: font))
-            if !learner { JournalCorrectionFonts.applyJapanese(to: value, size: size) }
+            if !learner { JournalCorrectionFonts.applyJapanese(to: value, font: japanese) }
             if piece.kind.isHighlighted { highlight(value, optional: piece.kind == .optional) }
             JournalRubyTypography.compact(value)
             content.append(value)
         }
-        view.attributedText = content
-        view.accessibilityLabel = content.string
+        return content
+    }
+
+    private func tutorFont(size: CGFloat) -> UIFont {
+        let body = UIFont(name: "CrimsonPro-Regular", size: size) ?? .systemFont(ofSize: size)
+        guard heading, let title = body.fontDescriptor.withSymbolicTraits(.traitBold) else { return body }
+        return UIFont(descriptor: title, size: size)
     }
 
     private func highlight(_ value: NSMutableAttributedString, optional: Bool) {

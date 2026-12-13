@@ -15,11 +15,12 @@ final class PracticeModel {
     private var attemptedWarmup = false
     private var warmedID: String?
     var introduction = PracticeIntroduction.settled
+    private(set) var history = PracticeHistory()
     private(set) var loaded = false
     var session: PracticeSession?
     var draft = PracticeDraft()
     var selected = Set<String>()
-    var error: String? { didSet { if error != nil { arrival = nil } } }
+    var error: String? { didSet { if error != nil { arrival = nil; introduction = .settled } } }
     var arrival: PracticeArrival? {
         didSet { if oldValue?.nextStep != arrival?.nextStep { schedulePresentation() } }
     }
@@ -176,9 +177,10 @@ final class PracticeModel {
     }
     private func accept(_ value: PracticeSession) async {
         if value.version >= (session?.version ?? 0) {
-            if animatesReplies, PracticeIntroduction.starts(from: session, to: value) {
-                introduction = .reading
-            }
+            history.record(from: session, to: value)
+            introduction = animatesReplies
+                ? introduction.receiving(from: session, to: value, continuing: !history.points.isEmpty)
+                : .settled
             arrival = arrival?.receiving(value)
             if value.state.phase == "topics", session?.state.phase != "topics" {
                 selected = Set(draft.pending?.topicIds ?? value.state.topicIds)

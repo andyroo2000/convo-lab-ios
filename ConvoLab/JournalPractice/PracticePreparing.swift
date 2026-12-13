@@ -17,7 +17,7 @@ extension PracticeModel {
         guard let session else { return .points }
         guard sending || session.busy else { return nil }
         if draft.pending?.action == "select" { return .lesson }
-        if draft.pending?.action == "next", session.state.hasNextPoint { return .lesson }
+        if !history.points.isEmpty { return nil }
         return PracticePreparation.waiting(for: session)
     }
 }
