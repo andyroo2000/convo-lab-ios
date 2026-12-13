@@ -8,6 +8,7 @@ struct ClozeFrozenPrompt: nonisolated Codable, Sendable {
     var rotationAfterGrade: ClozePreparedSnapshot.Rotation? = nil
     var sameDayRelearning: Bool? = nil
     var previousFamilyExposedAt: Date? = nil
+    var isLessonRetry: Bool? = nil
 }
 
 /// One atomic document commits the frozen display and its exposure together.
@@ -22,6 +23,8 @@ struct ClozeLocalStorage {
     func load() throws -> ClozeLocalSnapshot {
         guard FileManager.default.fileExists(atPath: file.path) else { return ClozeLocalSnapshot() }
         var snapshot = try StorageCodec.decoder.decode(ClozeLocalSnapshot.self, from: Data(contentsOf: file))
+        // Retry queues are session-only. Keep their exposure receipts, but never block a future due card.
+        snapshot.prompts = snapshot.prompts.filter { $0.value.isLessonRetry != true }
         if !snapshot.legacyLeases.isEmpty {
             for (targetID, lease) in snapshot.legacyLeases {
                 try bundles.store(lease)

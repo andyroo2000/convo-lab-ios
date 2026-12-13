@@ -35,7 +35,13 @@ final class LessonAudioUITests: XCTestCase {
         XCTAssertTrue(play.isEnabled)
         play.tap()
         waitForPlayback("playing:last", in: app)
-        app.buttons["Start Quiz"].tap()
+        XCTAssertTrue(app.staticTexts["First look"].exists)
+        XCTAssertFalse(app.staticTexts["Study this batch first. The quiz contains only these cards."].exists)
+        let preview = XCTAttachment(screenshot: app.screenshot())
+        preview.name = "First look study sheet"
+        preview.lifetime = .keepAlways
+        add(preview)
+        app.buttons["Start quiz"].tap()
         XCTAssertTrue(app.buttons["Reveal answer"].waitForExistence(timeout: 5))
         let progress = app.descendants(matching: .any).matching(NSPredicate(
             format: "label == %@ AND value == %@", "Session progress", "0 of 4 complete"
@@ -59,7 +65,7 @@ final class LessonAudioUITests: XCTestCase {
         waitForPlayback("idle", in: app)
         app.typeKey(" ", modifierFlags: [])
         waitForPlayback("playing:first", in: app)
-        XCTAssertTrue(app.staticTexts["Preview this lesson"].exists)
+        XCTAssertTrue(app.staticTexts["First look"].exists)
         XCTAssertFalse(app.buttons["Reveal answer"].exists)
 
         app.buttons["Next"].tap()
@@ -123,6 +129,49 @@ final class LessonAudioUITests: XCTestCase {
     }
 
     @MainActor
+    func testFirstRotatingQuizRatingStaysSelectedUntilNextPrompt() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-test-fixture", "offline-review", "-ui-test-lesson-audio", "-ui-test-rotating-quiz"]
+        app.launch()
+        waitForCard(1, in: app)
+        for number in 2...4 {
+            app.buttons["Next"].tap()
+            waitForCard(number, in: app)
+        }
+        app.buttons["Start quiz"].tap()
+        XCTAssertTrue(app.staticTexts["Rotating review"].waitForExistence(timeout: 5))
+        app.buttons["Reveal answer"].tap()
+        let good = app.buttons["Good"]
+        good.tap()
+        XCTAssertTrue(good.isSelected)
+        XCTAssertFalse(app.buttons["Again"].isEnabled)
+        XCTAssertTrue(app.buttons["Reveal answer"].waitForExistence(timeout: 5))
+        XCTAssertFalse(good.exists)
+        XCTAssertFalse(app.staticTexts["Rotating review"].exists)
+    }
+
+    @MainActor
+    func testRotatingMissesWaitBehindOtherCardsAndRepeatUntilPassed() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-test-fixture", "offline-review", "-ui-test-lesson-audio", "-ui-test-rotating-quiz"]
+        app.launch()
+        waitForCard(1, in: app)
+        for number in 2...4 {
+            app.buttons["Next"].tap()
+            waitForCard(number, in: app)
+        }
+        app.buttons["Start quiz"].tap()
+        for grade in ["Again", "Good", "Good", "Good", "Again", "Good"] {
+            let reveal = app.buttons["Reveal answer"]
+            XCTAssertTrue(reveal.waitForExistence(timeout: 6))
+            XCTAssertFalse(app.staticTexts["Lesson complete"].exists)
+            reveal.tap()
+            app.buttons[grade].tap()
+        }
+        XCTAssertTrue(app.staticTexts["Lesson complete"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testQuizGradeSurvivesLeavingTheApp() {
         let app = openQuizAnswer()
         app.buttons["Good"].tap()
@@ -158,7 +207,7 @@ final class LessonAudioUITests: XCTestCase {
             app.buttons["Next"].tap()
             waitForCard(number, in: app)
         }
-        app.buttons["Start Quiz"].tap()
+        app.buttons["Start quiz"].tap()
         app.buttons["Reveal answer"].tap()
         XCTAssertTrue(app.buttons["Good"].waitForExistence(timeout: 5))
         return app

@@ -36,6 +36,7 @@ extension StudyStore {
         ))
         studySettings = resolvedSettings
         studySurfaceRevision += 1
+        clearClozeLessonRetries()
         cards = lessonCards
         sessionKind = "lessons"
         sessionInitialCardCount = lessonCards.count
