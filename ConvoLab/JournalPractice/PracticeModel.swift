@@ -198,7 +198,7 @@ final class PracticeModel {
             do { try await Task.sleep(until: step.instant, clock: .continuous) }
             catch { return }
             guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut(duration: step.phase.duration)) { self?.arrival?.advance(step) }
+            self?.arrival?.advance(step)
         }
     }
     private func scheduleSave() {

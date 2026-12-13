@@ -55,7 +55,8 @@ nonisolated struct PracticeTranscriptRow: Identifiable {
     var id: String { turn.id }
     var presentationID: String?
     var bubbleID: String { presentationID ?? id }
-    var typing = false
+    var motion = PracticeBubbleMotion.still
+    var typing: Bool { motion.typingDots }
     var popReaction = false
 
     var needsCue: Bool {

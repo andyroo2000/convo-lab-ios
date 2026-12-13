@@ -13,11 +13,19 @@ nonisolated enum PracticeIntroduction {
             || previous.state.lesson == nil
     }
 
-    var next: (stage: Self, delay: Duration, duration: Double)? {
+    var motion: PracticeBubbleMotion {
         switch self {
-        case .reading: (.typing, .milliseconds(450), 0.30)
-        case .typing: (.revealing, .milliseconds(1080), 0.52)
-        case .revealing: (.settled, .milliseconds(520), 0.24)
+        case .typing: .typing
+        case .revealing: .pop
+        default: .still
+        }
+    }
+
+    var next: (stage: Self, delay: Duration)? {
+        switch self {
+        case .reading: (.typing, .milliseconds(600))
+        case .typing: (.revealing, .milliseconds(2200))
+        case .revealing: (.settled, .milliseconds(400))
         case .settled: nil
         }
     }
@@ -29,7 +37,7 @@ extension PracticeModel {
         do { try await Task.sleep(for: next.delay) }
         catch { return }
         guard animatesReplies, !Task.isCancelled else { return }
-        withAnimation(.easeInOut(duration: next.duration)) { introduction = next.stage }
+        introduction = next.stage
     }
 }
 
