@@ -7,6 +7,7 @@ struct AppModeToolbarAction: Identifiable, Equatable {
     var showsTitle = false
     var isEnabled = true
     var isLoading = false
+    var loadSubtitle: (() async -> String?)? = nil
     let perform: () -> Void
 
     // Actions must read changing state through bindings or reference types.

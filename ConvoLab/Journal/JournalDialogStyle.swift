@@ -14,14 +14,15 @@ enum JournalDialogStyle {
 /// Measure the content rather than expanding a small picker to a full-height sheet.
 /// ScrollView keeps controls reachable when Dynamic Type exceeds the available height.
 struct JournalDialogSheet<Content: View>: View {
+    var compact = false
     @ViewBuilder let content: Content
     @State private var contentHeight: CGFloat = 320
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) { content }
+            VStack(alignment: .leading, spacing: compact ? 14 : 20) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(24)
+                .padding(compact ? 20 : 24)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -29,9 +30,9 @@ struct JournalDialogSheet<Content: View>: View {
         .foregroundStyle(JournalDialogStyle.ink)
         .tint(JournalDialogStyle.green)
         .background(JournalDialogStyle.paper)
-        .overlay(alignment: .top) { JournalDeskStyle.green.frame(height: 4) }
+        .overlay(alignment: .top) { if !compact { JournalDeskStyle.green.frame(height: 4) } }
         .presentationDetents([.height(max(200, ceil(contentHeight)))])
-        .presentationCornerRadius(20)
+        .presentationCornerRadius(compact ? 25 : 20)
         .presentationBackground(JournalDialogStyle.paper)
         .environment(\.colorScheme, .light)
     }

@@ -51,7 +51,9 @@ struct JournalEntryView: View {
         ], menu: [
             AppModeToolbarAction(id: "JournalAppearance", title: "Appearance", icon: "textformat") { appearance.wrappedValue = true },
             AppModeToolbarAction(id: "JournalKeyboard", title: "Keyboard", icon: "keyboard") { keyboard.wrappedValue = true },
-            AppModeToolbarAction(id: "JournalTutor", title: "Choose your tutor", icon: "person.2") { tutor.wrappedValue = true }
+            AppModeToolbarAction(id: "JournalTutor", title: "Tutor preferences", icon: "person", loadSubtitle: {
+                try? await store.service.tutorPreferences().summary
+            }) { tutor.wrappedValue = true }
         ], preventsNavigation: editingFinal)
     }
 

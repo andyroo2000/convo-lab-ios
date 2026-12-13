@@ -47,11 +47,11 @@ struct AppAccountMenu: View {
         .accessibilityIdentifier("app-account-menu")
     }
     private var accountOptions: some View {
-        AppPaperMenu {
+        AppPaperMenu(idealWidth: selection == .journal ? 292 : 260) {
             if selection == .journal, !journalActions.isEmpty {
                 AppPaperMenuGroup(title: "Journal") {
                     ForEach(journalActions) { item in
-                        AppPaperMenuRow(title: item.title, icon: item.icon ?? "ellipsis") { choose(item.perform) }
+                        AppPaperMenuRow(title: item.title, icon: item.icon ?? "ellipsis", loadSubtitle: item.loadSubtitle) { choose(item.perform) }
                             .disabled(!item.isEnabled)
                             .accessibilityIdentifier(item.id)
                     }
