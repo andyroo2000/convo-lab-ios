@@ -50,8 +50,7 @@ final class JournalPracticeUITests: XCTestCase {
         tap(app.buttons["Keep practicing"], in: app)
         submitForFeedback(app)
         tap(app.buttons["Next point"], in: app)
-        checkLesson(app, title: "Talking about past experiences")
-        checkHeader(app, position: "2 / 2", title: "Past descriptions")
+        checkNextPoint(app, previousTurn: "Use おもしろかったです to describe how the movie was.")
     }
 
     @MainActor
@@ -61,9 +60,37 @@ final class JournalPracticeUITests: XCTestCase {
         XCTAssertTrue(next.isEnabled)
         XCTAssertTrue(next.isHittable)
         checkUnsentAnswer(app, next: next)
-        checkLesson(app, title: "Talking about past experiences")
+        checkNextPoint(app, previousTurn: "Describe yesterday’s dinner.")
+    }
+
+    @MainActor
+    func testIPadLandscapePreservesBothPoints() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Requires iPad")
+        let device = XCUIDevice.shared
+        let previous = device.orientation
+        defer { device.orientation = previous.isValidInterfaceOrientation ? previous : .portrait }
+        device.orientation = .landscapeLeft
+        let app = submitAcceptedAnswer(.polite, both: true)
+        XCTAssertGreaterThan(app.windows.firstMatch.frame.width, app.windows.firstMatch.frame.height)
+        tap(app.buttons["Next point"], in: app)
+        checkNextPoint(app, previousTurn: "Describe yesterday’s dinner.")
+        tap(app.buttons["Start exercise"], in: app)
+        XCTAssertTrue(app.textViews["Your answer"].waitForExistence(timeout: 8))
+        // The fixture reuses a question ID. Each point should still own its own copy.
+        XCTAssertEqual(messages("Tell your friend the movie was interesting.", in: app).count, 2)
+        XCTAssertEqual(messages("Does that make sense so far?", in: app).count, 2)
+        saveScreenshot("Landscape second exercise", app: app)
+        let first = app.textViews["Talking politely"].firstMatch
+        // App-level coordinates may still be portrait after rotating an iPad window.
+        let window = app.windows.firstMatch
+        let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: 0.38))
+        let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: 0.79))
+        for _ in 0..<6 where !first.isHittable {
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        XCTAssertTrue(first.isHittable)
         checkHeader(app, position: "2 / 2", title: "Past descriptions")
-        XCTAssertFalse(app.buttons["Next point"].exists)
+        saveScreenshot("Landscape scrollback to first explanation", app: app)
     }
 
     @MainActor private func checkUnsentAnswer(_ app: XCUIApplication, next: XCUIElement) {
@@ -221,7 +248,7 @@ final class JournalPracticeUITests: XCTestCase {
     }
 
     @MainActor private func saveScreenshot(_ name: String, app: XCUIApplication) {
-        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        let screenshot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
         screenshot.name = name
         screenshot.lifetime = .keepAlways
         add(screenshot)
@@ -240,7 +267,9 @@ final class JournalPracticeUITests: XCTestCase {
         }
         XCTAssertTrue(app.buttons["Start practice"].isEnabled)
         tap(app.buttons["Start practice"], in: app)
-        checkLesson(app, title: both ? "Talking politely" : "Talking about past experiences")
+        let title = both ? "Talking politely" : "Talking about past experiences"
+        checkPreparation(app)
+        checkLesson(app, title: title)
         checkHeader(app, position: both ? "1 / 2" : "1 / 1", title: labels[0])
         if both {
             XCTAssertTrue(app.buttons["Next point"].exists)
@@ -249,21 +278,55 @@ final class JournalPracticeUITests: XCTestCase {
         tap(app.buttons["Start exercise"], in: app)
         XCTAssertTrue(app.textViews["Your answer"].waitForExistence(timeout: 8))
         if both { XCTAssertFalse(app.buttons["Next point"].isEnabled) }
-        XCTAssertFalse(app.textViews["Talking about past experiences"].exists)
+        XCTAssertTrue(app.textViews[title].exists)
+        XCTAssertTrue(app.textViews["Tell your friend the movie was interesting."].exists)
+        saveScreenshot("First exercise with tutor explanation", app: app)
         return app
     }
 
-    @MainActor private func checkLesson(_ app: XCUIApplication, title: String) {
+    @MainActor private func checkPreparation(_ app: XCUIApplication) {
         let loading = app.descendants(matching: .any)["PracticePreparing"].firstMatch
         XCTAssertTrue(loading.waitForExistence(timeout: 5))
         saveScreenshot("Preparing practice", app: app)
         XCTAssertFalse(app.buttons["Start practice"].exists)
-        XCTAssertTrue(app.textViews[title].waitForExistence(timeout: 8))
-        XCTAssertFalse(loading.exists)
+        XCTAssertTrue(loading.waitForNonExistence(timeout: 8))
+    }
+
+    @MainActor private func checkNextPoint(_ app: XCUIApplication, previousTurn: String) {
+        let previous = app.textViews[previousTurn].firstMatch
+        XCTAssertFalse(app.descendants(matching: .any)["PracticePreparing"].firstMatch.exists)
+        XCTAssertTrue(previous.exists)
+        let transition = app.textViews["Nice, let’s take a look at the next point."].firstMatch
+        XCTAssertTrue(transition.waitForExistence(timeout: 12))
+        saveScreenshot("Tutor introduces the next point", app: app)
+        let title = "Talking about past experiences"
+        checkLesson(app, title: title)
+        checkHeader(app, position: "2 / 2", title: "Past descriptions")
+        XCTAssertFalse(app.buttons["Next point"].exists)
+        XCTAssertEqual(messages("Talking politely", in: app).count, 1)
+        XCTAssertLessThan(previous.frame.maxY, transition.frame.minY)
+        XCTAssertLessThan(transition.frame.maxY, app.textViews[title].firstMatch.frame.minY)
+        let window = app.windows.firstMatch.frame
+        if window.height > window.width {
+            XCTAssertLessThanOrEqual(app.buttons["Start exercise"].frame.maxY, window.maxY)
+        }
+    }
+
+    // UITextView also exposes paragraph children with the same label on iOS 27.
+    // Only the containing message has a matching text value.
+    @MainActor private func messages(_ text: String, in app: XCUIApplication) -> XCUIElementQuery {
+        app.textViews.matching(NSPredicate(format: "label == %@ AND value == %@", text, text))
+    }
+
+    @MainActor private func checkLesson(_ app: XCUIApplication, title: String) {
+        let explanation = app.textViews[title].firstMatch
+        XCTAssertTrue(explanation.waitForExistence(timeout: 12))
         let start = app.buttons["Start exercise"]
         XCTAssertTrue(start.waitForExistence(timeout: 8))
-        let question = app.textViews["Does that make sense so far?"].firstMatch
-        XCTAssertTrue(question.exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "Start exercise").count, 1)
+        let questions = messages("Does that make sense so far?", in: app)
+        guard let question = questions.allElementsBoundByIndex.last else { return XCTFail("Missing tutor check-in") }
+        XCTAssertLessThan(explanation.frame.maxY, question.frame.minY)
         XCTAssertLessThanOrEqual(question.frame.maxY, start.frame.minY)
         XCTAssertFalse(app.buttons["Say something else"].exists)
         XCTAssertFalse(app.textViews["Your answer"].exists)

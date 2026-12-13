@@ -8,6 +8,7 @@ struct PracticeReplyMotion: ViewModifier {
     @Environment(\.scenePhase) private var scene
     @State private var manualScrollID: String?
     @State private var userScrolling = false
+    @State private var readingHistory = false
 
     private var enabled: Bool {
         PracticeArrival.enabled(active: scene == .active, reduceMotion: reduceMotion, voiceOver: voiceOver)
@@ -22,6 +23,12 @@ struct PracticeReplyMotion: ViewModifier {
             }
             .onDisappear { model.animatesReplies = false; endMotion() }
             .task(id: model.introduction) { await model.advanceIntroduction() }
+            .onChange(of: model.session?.state.topicIndex, initial: true) {
+                readingHistory = false
+                followIntroduction()
+            }
+            .onChange(of: model.introduction) { followIntroduction() }
+            .onChange(of: model.session?.state.lesson != nil) { followIntroduction() }
             .onChange(of: model.preparation) { _, stage in
                 if stage != nil || model.session?.state.turns.isEmpty == true {
                     reader.scrollTo("practice-start", anchor: .top)
@@ -29,7 +36,10 @@ struct PracticeReplyMotion: ViewModifier {
             }
             .onScrollPhaseChange { _, phase in
                 userScrolling = phase == .interacting || phase == .decelerating
-                if phase == .interacting { manualScrollID = model.arrival?.request.requestId }
+                if phase == .interacting {
+                    manualScrollID = model.arrival?.request.requestId
+                    readingHistory = true
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidChangeFrameNotification)) { _ in
                 followKeyboard()
@@ -44,6 +54,16 @@ struct PracticeReplyMotion: ViewModifier {
     private func endMotion() {
         model.arrival = nil
         model.introduction = .settled
+    }
+
+    private func followIntroduction() {
+        guard !readingHistory, !model.history.points.isEmpty,
+              let state = model.session?.state, state.turns.isEmpty else { return }
+        let target = model.introduction.showsNotes && state.lesson != nil
+            ? "practice-notes-\(state.topicIndex)" : "practice-intro"
+        withAnimation(enabled ? .easeInOut(duration: 0.32) : nil) {
+            reader.scrollTo(target, anchor: .top)
+        }
     }
 
     private func followKeyboard() {

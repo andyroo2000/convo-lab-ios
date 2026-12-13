@@ -14,7 +14,10 @@ enum JournalCorrectionFonts {
     }
 
     static func applyJapanese(to text: NSMutableAttributedString, size: CGFloat) {
-        let font = japanese(size: size)
+        applyJapanese(to: text, font: japanese(size: size))
+    }
+
+    static func applyJapanese(to text: NSMutableAttributedString, font: UIFont) {
         let marks = punctuation.matches(in: text.string, range: NSRange(location: 0, length: text.length))
         for match in words(in: text) + marks {
             text.addAttribute(.font, value: font, range: match.range)

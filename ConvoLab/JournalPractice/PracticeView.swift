@@ -4,6 +4,7 @@ struct PracticeView: View {
     @Bindable var model: PracticeModel
     let knownKanji: Set<Character>
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.journalTypography) private var typography
 
     @State private var edges = PracticeScrollEdges()
 
@@ -26,7 +27,8 @@ struct PracticeView: View {
                     }
                     .modifier(PracticeReplyMotion(model: model, reader: reader))
                     .overlay(alignment: .bottom) {
-                        if edges.awayFromLatest, let lesson, !lesson.turns.isEmpty {
+                        if edges.awayFromLatest, model.introduction == .settled, let lesson,
+                           !lesson.turns.isEmpty || !model.history.points.isEmpty {
                             PracticeLatestMessage(reader: reader)
                         }
                     }
@@ -72,18 +74,39 @@ struct PracticeView: View {
         if session.state.phase == "topics", session.state.topicsReady {
             PracticeTopicsView(model: model, knownKanji: knownKanji) { Task { await model.send("select") } }
         }
-        if session.state.phase == "explanation", let teaching = session.state.lesson?.teaching { explanation(teaching) }
+        if session.state.showsLesson { points(session.state) }
         transcript(session.state.turns, complete: session.state.phase == "complete")
         if let pending = session.pendingText ?? model.draft.pending?.text, model.arrival == nil {
             PracticeBubble(learner: true, avatar: model.narratorAvatar) { PracticeText(text: pending, knownKanji: knownKanji, learner: true) }
         }
-        if session.state.phase == "explanation", model.interactive, !model.asking {
+        if session.state.phase == "explanation", !model.asking { startExercise }
+        if session.state.phase == "complete", model.arrival?.holding != true { completion }
+    }
+
+    @ViewBuilder private var startExercise: some View {
+        if model.interactive {
             Button("Start exercise") { Task { await model.send("ready") } }
                 .buttonStyle(PracticeButtonStyle(compact: true))
                 .frame(maxWidth: .infinity)
                 .transition(.opacity)
+        } else if model.introduction == .typing || model.introduction == .revealing {
+            // Include the action in the scroll measurement as the check-in grows.
+            Color.clear.frame(height: 44).accessibilityHidden(true)
         }
-        if session.state.phase == "complete", model.arrival?.holding != true { completion }
+    }
+
+    @ViewBuilder private func points(_ current: PracticeState) -> some View {
+        let history = model.history.points
+        ForEach(history, id: \.topicIndex) { point in
+            PracticePointIntro(state: point, avatar: model.tutorAvatar, knownKanji: knownKanji,
+                               hasBridge: point.topicIndex != history.first?.topicIndex)
+            // Turn identifiers can repeat across points. Only the live transcript
+            // has reader targets and participates in reply presentation.
+            ForEach(PracticeTranscriptRow.rows(for: point.turns)) { row in transcriptBubble(row) }
+        }
+        PracticePointIntro(state: current, avatar: model.tutorAvatar, knownKanji: knownKanji,
+                           hasBridge: !history.isEmpty, stage: model.introduction)
+            .id("practice-intro")
     }
 
     private func transcript(_ turns: [PracticeTurn], complete: Bool = false) -> some View {
@@ -101,13 +124,13 @@ struct PracticeView: View {
                               reaction: row.reaction, popReaction: row.popReaction, motion: row.motion) {
             VStack(alignment: .leading, spacing: 12) {
                 if let note = row.note {
-                    Text(verbatim: note).font(.custom("CrimsonPro-Regular", size: 19))
+                    tutorLabel(note)
                         .padding(.bottom, turn.isQuestion ? 12 : 0)
                         .overlay(alignment: .bottom) { if turn.isQuestion { Divider().overlay(PracticeStyle.blueBorder) } }
                         .foregroundStyle(Color(uiColor: JournalPopoverStyle.ink))
                 }
                 if row.needsCue {
-                    Text("Now try this one.").font(.custom("CrimsonPro-Regular", size: 19))
+                    tutorLabel("Now try this one.")
                         .foregroundStyle(Color(uiColor: JournalPopoverStyle.ink))
                 }
                 if row.note == nil || !turn.isConfirmation {
@@ -118,20 +141,9 @@ struct PracticeView: View {
         }
     }
 
-    private func explanation(_ teaching: PracticeTeaching) -> some View {
-        VStack(alignment: .leading, spacing: 24) {
-            VStack(alignment: .leading, spacing: 16) {
-                PracticeText(text: teaching.title, knownKanji: knownKanji)
-                PracticeText(text: teaching.explanation, knownKanji: knownKanji)
-                PracticeExamples(blocks: teaching.examples, knownKanji: knownKanji)
-            }.padding(24).background(PracticeStyle.green, in: .rect(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(PracticeStyle.greenBorder))
-            if model.introduction != .reading {
-                PracticeBubble(avatar: model.tutorAvatar, motion: model.introduction.motion) {
-                    PracticeText(text: "Does that make sense so far?", knownKanji: knownKanji)
-                }.transition(.identity)
-            }
-        }
+    private func tutorLabel(_ text: String) -> Text {
+        let label = PracticeText(text: text, knownKanji: knownKanji).attributedText(using: typography)
+        return Text(AttributedString(label))
     }
 
     private var completion: some View {
