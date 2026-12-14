@@ -11,9 +11,17 @@ struct StudyTimeJLPTMasterySection: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("JLPT mastery").font(StudyTimePaper.type(26, .title2)).accessibilityAddTraits(.isHeader)
             masteryContent
-            Text("Known combines Guru+ ConvoLab cards with vocabulary ever passed on WaniKani. A word found in both sources counts once. Matched in your cards remains a separate catalog estimate. Grammar matching is conservative and may miss patterns you know, especially at N3–N1.")
+            Text(masteryExplanation)
                 .font(.footnote).foregroundStyle(.secondary)
         }
+    }
+
+    private var masteryExplanation: LocalizedStringKey {
+        if let mastery, [mastery.n5, mastery.n4, mastery.n3, mastery.n2, mastery.n1]
+            .contains(where: { $0?.vocabulary.matchBreakdown != nil }) {
+            return "A word in an example sentence counts as a match. It counts as known if a Guru+ card tests it directly or you’ve ever passed it on WaniKani. Words in both count once. Grammar matching is conservative and may miss patterns you know, especially at N3–N1."
+        }
+        return "Known combines Guru+ ConvoLab cards with vocabulary ever passed on WaniKani. A word found in both sources counts once. Matched in your cards remains a separate catalog estimate. Grammar matching is conservative and may miss patterns you know, especially at N3–N1."
     }
 
     @ViewBuilder
@@ -152,10 +160,19 @@ struct JLPTMasteryMetricRow: View {
         return min(max(value, 0), metric.total)
     }
 
-    private var accessibilitySummary: String {
+    private var vocabularyMatches: (tested: Int, contextOnly: Int)? {
+        showSourceBreakdown ? metric.matchBreakdown : nil
+    }
+
+    private var matchedSummary: String {
         let matched = "\(matchedCount) of \(metric.total) matched in your cards"
+        guard let vocabularyMatches else { return matched }
+        return "\(matched), \(vocabularyMatches.tested) directly tested, \(vocabularyMatches.contextOnly) in sentences only"
+    }
+
+    var accessibilitySummary: String {
         guard let knownCount else {
-            return "\(boundedPercent) percent, \(matched)"
+            return "\(boundedPercent) percent, \(matchedSummary)"
         }
         var summary = "\(boundedPercent) percent, \(knownCount) of \(metric.total) known at Guru or above"
         if showSourceBreakdown, let knownFromCards {
@@ -167,7 +184,7 @@ struct JLPTMasteryMetricRow: View {
         if showSourceBreakdown, let knownFromBoth, knownFromBoth > 0 {
             summary += ", \(knownFromBoth) counted in both"
         }
-        return "\(summary), \(matched)"
+        return "\(summary), \(matchedSummary)"
     }
 
     var body: some View {
@@ -199,6 +216,12 @@ struct JLPTMasteryMetricRow: View {
                         .padding(.leading, 12)
                 }
                 Text("\(matchedCount) of \(metric.total) matched in your cards")
+                if let vocabularyMatches {
+                    Text("\(vocabularyMatches.tested) directly tested")
+                        .padding(.leading, 12)
+                    Text("\(vocabularyMatches.contextOnly) in sentences only")
+                        .padding(.leading, 12)
+                }
             }
             .font(.caption)
             .foregroundStyle(.secondary)

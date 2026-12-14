@@ -461,6 +461,8 @@ struct StudyJLPTMasteryMetric: nonisolated Codable, Equatable, Sendable {
     let knownFromWaniKani: Int?
     let knownFromBoth: Int?
     let matched: Int?
+    let tested: Int?
+    let contextOnly: Int?
     let covered: Int
     let total: Int
 
@@ -471,6 +473,8 @@ struct StudyJLPTMasteryMetric: nonisolated Codable, Equatable, Sendable {
         knownFromWaniKani: Int? = nil,
         knownFromBoth: Int? = nil,
         matched: Int? = nil,
+        tested: Int? = nil,
+        contextOnly: Int? = nil,
         covered: Int,
         total: Int
     ) {
@@ -480,8 +484,17 @@ struct StudyJLPTMasteryMetric: nonisolated Codable, Equatable, Sendable {
         self.knownFromWaniKani = knownFromWaniKani
         self.knownFromBoth = knownFromBoth
         self.matched = matched
+        self.tested = tested
+        self.contextOnly = contextOnly
         self.covered = covered
         self.total = total
+    }
+
+    var matchBreakdown: (tested: Int, contextOnly: Int)? {
+        guard let matched, matched >= 0, matched <= total,
+              let tested, tested >= 0, tested <= matched,
+              let contextOnly, contextOnly == matched - tested else { return nil }
+        return (tested, contextOnly)
     }
 }
 
