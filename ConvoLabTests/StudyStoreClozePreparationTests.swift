@@ -53,7 +53,28 @@ extension StudyStoreTests {
     }
 
     @MainActor
-    private func makeRotatingMediaFixture(_ requests: LockedRequestPaths) throws -> ClozeReviewFixture {
+    func testOfflineDownloadSkipsRotatingReviewDeletedDuringLesson() async throws {
+        let requests = LockedRequestPaths()
+        let fixture = try makeRotatingMediaFixture(requests, reviewDeleted: true)
+        defer { fixture.removeMediaFixture() }
+        let store = fixture.store
+        try await store.refreshSession(preparesMedia: false)
+        XCTAssertTrue(store.beginLessonSessionPresentation())
+
+        try await store.refreshOfflineReserve(
+            userID: 1, activationGeneration: store.accountActivationGeneration, clearingOtherRecords: true
+        )
+
+        XCTAssertTrue(requests.values.contains("/api/study/cards/card"))
+        XCTAssertFalse(requests.values.contains("/api/study/media/batch"))
+        XCTAssertTrue(try store.localCardRepository.activeCards(userID: 1).isEmpty)
+        XCTAssertTrue(store.clozeOfflinePreparationErrors.isEmpty)
+    }
+
+    @MainActor
+    private func makeRotatingMediaFixture(
+        _ requests: LockedRequestPaths, reviewDeleted: Bool = false
+    ) throws -> ClozeReviewFixture {
         let fixture = try ClozeReviewFixture(client: makeClient { _ in throw URLError(.badURL) })
         try fixture.cacheSentenceAudio { "/api/media-assets/\(ClientIdentifier.ulid().lowercased())/content" }
         let session = try sessionResponseData(cards: [fixture.card])
@@ -68,7 +89,9 @@ extension StudyStoreTests {
             switch request.url?.path {
             case "/api/study/session/start": return Self.response(data: session)
             case "/api/study/offline-reserve": return Self.response(data: reserve)
-            case "/api/study/cards/card": return Self.response(data: card)
+            case "/api/study/cards/card":
+                if reviewDeleted { return Self.response(statusCode: 404, data: Data(#"{"message":"Deleted"}"#.utf8)) }
+                return Self.response(data: card)
             case "/api/study/media/batch":
                 let ids = try JSONDecoder().decode([String: [String]].self, from: requestBody(request))["ids"] ?? []
                 let items = ids.map { ["id": $0, "mimeType": "audio/mpeg", "data": Data($0.utf8).base64EncodedString()] }

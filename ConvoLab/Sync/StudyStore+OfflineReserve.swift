@@ -25,9 +25,6 @@ extension StudyStore {
         )
         guard isCurrentActivation(userID, generation: activationGeneration) else { return }
         let preservingActiveReviewQueue = lessonSessionIsPresented
-        let persistedActiveCards = preservingActiveReviewQueue
-            ? try localCardRepository.activeCards(userID: userID)
-            : []
         try localCardRepository.mergeOfflineReserve(
             reserve.cards,
             userID: userID,
@@ -39,6 +36,10 @@ extension StudyStore {
             activationGeneration: activationGeneration
         )
         guard isCurrentActivation(userID, generation: activationGeneration) else { return }
+        // Reconciliation can replace or remove reviews suspended by the lesson.
+        let persistedActiveCards = preservingActiveReviewQueue
+            ? try localCardRepository.activeCards(userID: userID)
+            : []
         offlineReserveMetadata = reserve.metadata
         cardCatalogSnapshotCache?.saveOfflineReserveMetadata(reserve.metadata, userID: userID)
         loadLibraryCards(userID: userID)
