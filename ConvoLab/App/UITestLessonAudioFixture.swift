@@ -21,6 +21,10 @@ struct UITestLessonAudioFixture: View {
 
     private var playbackDescription: String {
         guard composition.player.isPlaying else { return "idle" }
+        let playbacks = composition.store.clozeStudy.outbox.state.playbacks
+        if let latest = playbacks.last, composition.player.isCurrent("cloze-\(latest.attemptID)-answer") {
+            return "playing:rotating:\(playbacks.count)"
+        }
         let card = ["first", "last"].first {
             composition.player.isCurrent("study-lesson-\($0)")
         }
@@ -66,7 +70,7 @@ private nonisolated final class LessonAudioFixtureProtocol: URLProtocol, @unchec
         case "/api/study/lessons/start":
             payload = Self.lessonResponse
             mime = "application/json"
-        case "/audio/first.wav", "/audio/last.wav":
+        case "/audio/first.wav", "/audio/last.wav", "/audio/rotating.wav":
             payload = Self.silentWave
             mime = "audio/wav"
         default:
@@ -103,7 +107,10 @@ private nonisolated final class LessonAudioFixtureProtocol: URLProtocol, @unchec
             cards: [.init(id: item.id, kind: "production", dueAt: nil, role: "production", policyReason: nil, availableAt: at)])
         let context = ClozePreparedSnapshot.Context(id: "context", revision: 1, evidenceVersion: 1,
             bundle: .init(prompt: .object(["clozeText": .string("犬は{{c1::元気}}です。")]),
-                          answer: .object(["expression": .string("犬は元気です。")])))
+                          answer: .object([
+                              "expression": .string("犬は元気です。"),
+                              "answerAudio": .object(["url": .string("https://lesson-audio.ui-tests.invalid/audio/rotating.wav")]),
+                          ])))
         let lease = ClozePreparedLease(id: "fixture-lease", issuedAt: at, expiresAt: at.addingTimeInterval(86400),
             snapshot: .init(version: 1, target: target, productionCardId: item.id,
                 rotation: .init(cycle: 1, remainingContextIds: [context.id], lastContextId: nil),

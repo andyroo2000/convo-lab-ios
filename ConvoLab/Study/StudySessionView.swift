@@ -123,7 +123,7 @@ struct StudySessionView: View {
     }
 
     private var showsCardHeader: Bool {
-        card != nil && card?.requiresClozeAttempt != true && !lessonPreview && !practiceComplete && (practiceMode || !displayingCompletion)
+        card != nil && !lessonPreview && !practiceComplete && (practiceMode || !displayingCompletion)
     }
 
     private var showsLessonSheet: Bool {
@@ -142,13 +142,19 @@ struct StudySessionView: View {
 
     private var sessionContent: some View {
         VStack(spacing: 0) {
-            if showsCardHeader, let card {
-                StudyCardProgressView(progress: sessionProgress)
-                cardHeader(card)
-                    .padding(.horizontal, 12)
+            if showsCardHeader, let card, card.requiresClozeAttempt {
+                rotatingReview(card)
+            } else {
+                if showsCardHeader, let card {
+                    StudyReviewHeader(progress: sessionProgress, queueCounts: queueCounts) {
+                        sessionNavigation
+                    } actions: {
+                        answerActions(card)
+                    }
+                }
+                VStack(spacing: 10) { activeSessionContent }
+                    .padding()
             }
-            VStack(spacing: 10) { activeSessionContent }
-                .padding()
         }
         .background { StudyWashiBackground() }
         .tint(StudyWashiStyle.ink)
@@ -168,13 +174,6 @@ struct StudySessionView: View {
             wrapUpContent
         } else if practiceComplete {
             practiceCompleteContent
-        } else if let card, card.requiresClozeAttempt {
-            ClozeStudyReviewView(store: store, player: player, card: card, practice: practiceMode,
-                                 lesson: mode == .lessons, queueCounts: queueCounts) { result, rating in
-                gradeFeedback = (card, rating)
-                completeClozeReview(result, rating: rating)
-            }
-            .id("\(card.id):\(clozePresentationID)")
         } else if let card {
             if practiceMode {
                 Text("Practice only · results won’t affect your review schedule")
@@ -288,20 +287,15 @@ struct StudySessionView: View {
         }
     }
 
-    private func cardHeader(_ card: StudyCard) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                sessionNavigation
-                queueCounts
-                Spacer(minLength: 2)
-                answerActions(card)
-            }.fixedSize(horizontal: false, vertical: true)
-            VStack(spacing: 0) {
-                HStack { sessionNavigation; Spacer(); answerActions(card) }
-                queueCounts.frame(maxWidth: .infinity, alignment: .leading)
-            }
+    private func rotatingReview(_ card: StudyCard) -> some View {
+        ClozeStudyReviewView(store: store, player: player, card: card, practice: practiceMode,
+                             lesson: mode == .lessons, progress: sessionProgress, queueCounts: queueCounts) {
+            sessionNavigation
+        } completed: { result, rating in
+            gradeFeedback = (card, rating)
+            completeClozeReview(result, rating: rating)
         }
-        .padding(.top, 4)
+        .id("\(card.id):\(clozePresentationID)")
     }
 
     @ViewBuilder
@@ -340,7 +334,6 @@ struct StudySessionView: View {
                 }
             }
             toolbarReplay(card)
-                .buttonStyle(.plain)
                 .disabled(selectedGrade != nil)
         }
     }
@@ -718,33 +711,21 @@ struct StudySessionView: View {
     }
 
     private func promptReplay(_ recording: StudyPromptRecording) -> some View {
-        let playing = player.isCurrent(recording.trackID) && player.isPlaying
-        return Button {
+        StudyPromptReplayButton(player: player, trackID: recording.trackID) {
             guard let promptFile, promptFile.recording == recording else { return }
             player.play(url: promptFile.file, trackID: recording.trackID)
-        } label: {
-            StudySpeakerIcon(playing: playing)
         }
-        .accessibilityLabel("Play prompt audio")
-        .accessibilityValue(playing ? "Playing" : "Not playing")
-        .disabled(promptFile?.recording != recording || player.isBlockedByLongFormAudio)
-        .buttonStyle(StudyWashiAudioButtonStyle(playing: playing))
+        .disabled(promptFile?.recording != recording)
     }
 
     @ViewBuilder
     private func toolbarReplay(_ card: StudyCard) -> some View {
-        if card.presentation.back.audioURL != nil {
-            let playing = player.isCurrent("study-answer-\(card.id)") && player.isPlaying
-            Button { playAnswerAudio(cardID: card.id) } label: {
-                StudyReplayGlyph(playing: playing)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(.rect)
+        if let url = card.presentation.back.audioURL {
+            StudyAnswerReplayButton(player: player, trackID: "study-answer-\(card.id)",
+                                    unavailable: answerFile?.source == url && answerFile?.local == nil) {
+                playAnswerAudio(cardID: card.id)
             }
-            .accessibilityLabel("Play answer audio")
-            .accessibilityValue(playing ? "Playing" : "Not playing")
-            .accessibilityIdentifier("StudyAnswerAudioButton")
-            .accessibilityHint(answerAudioAccessibilityHint)
-            .disabled(answerAudioLocalURL == nil || player.isBlockedByLongFormAudio)
+            .disabled(answerAudioLocalURL == nil)
         }
     }
 
@@ -1056,16 +1037,6 @@ struct StudySessionView: View {
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
             }
         }
-    }
-
-    private var answerAudioAccessibilityHint: String {
-        if player.isBlockedByLongFormAudio {
-            return "Pause Daily Audio before playing a study card."
-        }
-        if let answerFile, answerFile.source == card?.presentation.back.audioURL, answerFile.local == nil {
-            return "Audio is not available offline."
-        }
-        return "Plays downloaded study audio."
     }
 
     private func endReviewSession() {

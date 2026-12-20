@@ -25,9 +25,6 @@ extension StudyStore {
         )
         guard isCurrentActivation(userID, generation: activationGeneration) else { return }
         let preservingActiveReviewQueue = lessonSessionIsPresented
-        let persistedActiveCards = preservingActiveReviewQueue
-            ? try localCardRepository.activeCards(userID: userID)
-            : []
         try localCardRepository.mergeOfflineReserve(
             reserve.cards,
             userID: userID,
@@ -39,26 +36,29 @@ extension StudyStore {
             activationGeneration: activationGeneration
         )
         guard isCurrentActivation(userID, generation: activationGeneration) else { return }
+        // Reconciliation can replace or remove reviews suspended by the lesson.
+        let persistedActiveCards = preservingActiveReviewQueue
+            ? try localCardRepository.activeCards(userID: userID)
+            : []
         offlineReserveMetadata = reserve.metadata
         cardCatalogSnapshotCache?.saveOfflineReserveMetadata(reserve.metadata, userID: userID)
         loadLibraryCards(userID: userID)
         scheduleNextOfflineActivation()
         if preparesMedia {
+            let ordinary = (reserve.cards + persistedActiveCards).filter { !$0.requiresClozeAttempt }
             await mediaCache.prepare(
-                urls: reserve.cards.flatMap(\.mediaURLs),
+                urls: ordinary.flatMap(\.mediaURLs),
                 category: "offline-study"
             )
         }
         guard isCurrentActivation(userID, generation: activationGeneration) else { return }
-        markPrepared(
-            cards: cards + reserve.cards + persistedActiveCards,
-            clearingOtherRecords: clearingOtherRecords
-        )
-        try await prepareClozeReserve(cards + reserve.cards, userID: userID, generation: activationGeneration, preparesMedia: preparesMedia)
+        let offlineCards = cards + reserve.cards + persistedActiveCards
+        markPrepared(cards: offlineCards, clearingOtherRecords: clearingOtherRecords)
+        try await prepareClozeReserve(offlineCards, userID: userID, generation: activationGeneration, preparesMedia: preparesMedia)
         guard isCurrentActivation(userID, generation: activationGeneration) else { return }
         loadLibraryCards(userID: userID)
         scheduleNextOfflineActivation()
-        markPrepared(cards: cards + reserve.cards + persistedActiveCards)
+        markPrepared(cards: offlineCards)
         if let failure = clozeOfflinePreparationErrors.values.sorted().first {
             throw ClozeReservePreparationError(message: failure)
         }

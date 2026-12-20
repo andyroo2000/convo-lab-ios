@@ -3,7 +3,16 @@ import Foundation
 @MainActor
 @Observable
 final class ClozeReviewSession {
+    struct Recording: Equatable {
+        let url: URL
+        let attemptID: String
+        let surface: ClozePlaybackEvent.Surface
+
+        var trackID: String { "cloze-\(attemptID)-\(surface.rawValue)" }
+    }
+
     private(set) var prompt: ClozeFrozenPrompt?
+    private(set) var audioUnavailable = false
     private(set) var busy = false
     private(set) var confirmedRating: ReviewRating?
     private(set) var unavailableRetry: (target: String, attempt: String)?
@@ -17,10 +26,18 @@ final class ClozeReviewSession {
 
     var revealed: Bool { prompt?.event.revealedAt != nil && (!lessonQuiz || quizAnswerVisible) }
 
+    var recording: Recording? {
+        guard let prompt else { return nil }
+        let face = revealed ? prompt.card.presentation.back : prompt.card.presentation.front
+        guard let url = face.audioURL else { return nil }
+        return Recording(url: url, attemptID: prompt.event.attemptId, surface: revealed ? .answer : .prompt)
+    }
+
     func begin(card: StudyCard, practice: Bool, store: StudyStore, lesson: Bool = false, teaching: Bool = false) async {
         guard !busy else { return }
         busy = true
         prompt = nil
+        audioUnavailable = false
         confirmedRating = nil
         unavailableRetry = nil
         completed = false
@@ -57,6 +74,7 @@ final class ClozeReviewSession {
         let frozen = try currentPrompt(store: store)
         prompt = try store.clozeStudy.outbox.reveal(targetID: frozen.targetID)
         quizAnswerVisible = true
+        audioUnavailable = false
     }
 
     func grade(_ rating: ReviewRating, store: StudyStore) throws -> ClozeLocalGradeResult {
@@ -70,15 +88,18 @@ final class ClozeReviewSession {
     }
 
     func play(store: StudyStore, player: StudyAudioPlayer) async {
+        guard let recording, !player.isBlockedByLongFormAudio else { return }
+        let current = generation
         do {
             let frozen = try currentPrompt(store: store)
-            let surface: ClozePlaybackEvent.Surface = revealed ? .answer : .prompt
-            let face = revealed ? frozen.card.presentation.back : frozen.card.presentation.front
-            guard let remote = face.audioURL, let local = await store.playableMediaURL(for: remote) else { return }
-            let current = try currentPrompt(store: store)
-            guard current.event.id == frozen.event.id, !Task.isCancelled, !player.isBlockedByLongFormAudio else { return }
-            try store.clozeStudy.outbox.recordPlayback(targetID: frozen.targetID, surface: surface)
-            player.play(url: local, trackID: "cloze-\(frozen.event.attemptId)-\(surface.rawValue)")
+            let local = await store.playableMediaURL(for: recording.url)
+            guard current == generation, recording == self.recording, !Task.isCancelled else { return }
+            let active = try currentPrompt(store: store)
+            guard active.event.id == frozen.event.id, !player.isBlockedByLongFormAudio else { return }
+            audioUnavailable = local == nil
+            guard let local else { return }
+            try store.clozeStudy.outbox.recordPlayback(targetID: frozen.targetID, surface: recording.surface)
+            player.play(url: local, trackID: recording.trackID)
         } catch { self.error = error.localizedDescription }
     }
 
@@ -108,6 +129,7 @@ final class ClozeReviewSession {
         unavailableRetry = nil
         generation += 1
         prompt = nil
+        audioUnavailable = false
         busy = false
     }
 

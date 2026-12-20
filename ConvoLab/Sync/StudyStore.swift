@@ -630,7 +630,9 @@ final class StudyStore {
             }
         )
         let snapshot = ClozeOfflineQueueSnapshot(cards: libraryCards, outbox: clozeStudy.outbox, at: .now)
-        let unavailable = libraryCards.filter { $0.requiresClozeAttempt && !snapshot.isPrepared($0) }
+        let rotating = libraryCards.filter(\.requiresClozeAttempt)
+        let prepared = Set(preparedRotatingCards(rotating, snapshot: snapshot).map(\.reviewCardID))
+        let unavailable = rotating.filter { !prepared.contains($0.reviewCardID) }
             .reduce(into: Set<String>()) { $0.formUnion(StudyCardIdentity.identifiers(for: $1)) }
         let total = (try? context.fetchCount(descriptor)) ?? 0
         guard !unavailable.isEmpty else { return total }

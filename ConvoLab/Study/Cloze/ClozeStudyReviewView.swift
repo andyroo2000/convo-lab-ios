@@ -1,53 +1,48 @@
 import SwiftUI
 
-struct ClozeStudyReviewView: View {
+struct ClozeStudyReviewView<Navigation: View>: View {
     let store: StudyStore
     let player: StudyAudioPlayer
     let card: StudyCard
     let practice: Bool
     var lesson = false
+    let progress: StudyCardProgress
     let queueCounts: StudyQueueCountsView
+    @ViewBuilder var navigation: Navigation
     let completed: (ClozeLocalGradeResult, ReviewRating) -> Void
     @State private var session = ClozeReviewSession()
     @State private var confirmsRecovery = false
     @State private var recovering = false
 
+    private var controlsDisabled: Bool {
+        session.busy || recovering || session.confirmedRating != nil
+    }
+
     var body: some View {
-        VStack(spacing: 16) {
-            header
-            if let prompt = session.prompt {
-                if practice { Text("Practice only · schedule unchanged").font(.caption) }
-                StudyWashiCard(centered: true) {
-                    if session.revealed {
-                        StudySessionAnswer(face: prompt.card.presentation.back, store: store)
-                    } else {
-                        promptFace(prompt.card.presentation.front)
+        VStack(spacing: 0) {
+            StudyReviewHeader(progress: progress, queueCounts: queueCounts) {
+                navigation
+            } actions: {
+                menu.disabled(controlsDisabled)
+                if let recording = session.recording, recording.surface == .answer {
+                    StudyAnswerReplayButton(player: player, trackID: recording.trackID,
+                                            unavailable: session.audioUnavailable) {
+                        replay(recording)
                     }
-                }
-                if audioURL != nil {
-                    Button("Play audio", systemImage: "speaker.wave.2.fill") {
-                        Task { await session.play(store: store, player: player) }
-                    }
-                    .disabled(player.isBlockedByLongFormAudio)
-                }
-                if session.revealed { grades } else {
-                    Button("Reveal answer") { reveal() }.buttonStyle(StudyRevealButtonStyle())
-                }
-            } else if session.completed {
-                Text(session.completionMessage).foregroundStyle(.secondary)
-            } else if session.busy {
-                ProgressView("Preparing review…")
-            } else {
-                Button("Retry review") { Task { await begin() } }
-                if session.unavailableRetry != nil {
-                    Button("Skip this example") { close() }
+                    .disabled(controlsDisabled)
                 }
             }
-            if let error = session.error {
-                Text(error).font(.callout).foregroundStyle(.red)
+            VStack(spacing: 10) {
+                reviewContent
+                if let error = session.error {
+                    Text(error).font(.callout).foregroundStyle(.red)
+                } else if session.audioUnavailable {
+                    Text("Audio is not available offline.").font(.callout).foregroundStyle(.secondary)
+                }
             }
+            .padding()
+            .disabled(controlsDisabled)
         }
-        .disabled(session.busy || recovering || session.confirmedRating != nil)
         .task(id: card.id) { await begin() }
         .onDisappear { session.stop(); player.stop() }
         .confirmationDialog("Recover stored reviews?", isPresented: $confirmsRecovery, titleVisibility: .visible) {
@@ -57,39 +52,60 @@ struct ClozeStudyReviewView: View {
         }
     }
 
-    private var header: some View {
-        HStack {
-            Text("Rotating review").font(.caption).foregroundStyle(.secondary)
-            if lesson { queueCounts }
-            Spacer()
-            Menu {
-                if session.prompt?.event.contextId != nil {
-                    Button("Problem with this example", systemImage: "flag") { report() }
+    @ViewBuilder
+    private var reviewContent: some View {
+        if let prompt = session.prompt {
+            if practice { Text("Practice only · schedule unchanged").font(.caption) }
+            StudyWashiCard(centered: true) {
+                if session.revealed {
+                    StudySessionAnswer(face: prompt.card.presentation.back, store: store)
+                } else {
+                    promptFace(prompt.card.presentation.front)
                 }
-                if session.prompt != nil {
-                    Button("Close this review", systemImage: "xmark.circle") { close() }
-                }
-                Button("Retry sync", systemImage: "arrow.clockwise") { flush() }
-                Button("Recover stored reviews…", systemImage: "externaldrive.badge.exclamationmark") { confirmsRecovery = true }
-            } label: { Image(systemName: "ellipsis.circle") }
-            .accessibilityLabel("Review actions")
+            }
+            if session.revealed { grades } else {
+                Button("Reveal answer") { reveal() }.buttonStyle(StudyRevealButtonStyle())
+            }
+        } else if session.completed {
+            Text(session.completionMessage).foregroundStyle(.secondary)
+        } else if session.busy {
+            ProgressView("Preparing review…")
+        } else {
+            Button("Retry review") { Task { await begin() } }
+            if session.unavailableRetry != nil {
+                Button("Skip this example") { close() }
+            }
         }
     }
 
-    private var audioURL: URL? {
-        guard let card = session.prompt?.card else { return nil }
-        return session.revealed ? card.presentation.back.audioURL : card.presentation.front.audioURL
+    private var menu: some View {
+        Menu {
+            if session.prompt?.event.contextId != nil {
+                Button("Problem with this example", systemImage: "flag") { report() }
+            }
+            if session.prompt != nil {
+                Button("Close this review", systemImage: "xmark.circle") { close() }
+            }
+            Button("Retry sync", systemImage: "arrow.clockwise") { flush() }
+            Button("Recover stored reviews…", systemImage: "externaldrive.badge.exclamationmark") { confirmsRecovery = true }
+        } label: { Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44) }
+        .accessibilityLabel("Review actions")
     }
 
     private func promptFace(_ face: StudyCardPresentation.Face) -> some View {
-        VStack(spacing: 18) {
-            if let image = face.imageURL {
-                StudyCardImage(remoteURL: image, accessibilityLabel: "Study prompt", store: store)
+        StudyPromptFace(face: face, store: store, showsReplay: face.isMediaLed && face.audioURL != nil) {
+            if let recording = session.recording, recording.surface == .prompt {
+                StudyPromptReplayButton(player: player, trackID: recording.trackID) {
+                    replay(recording)
+                }
             }
-            if !face.isMediaLed {
-                if let heading = face.heading { StudyReadingHeading(text: heading, knownKanji: store.knownKanji) }
-                if let text = face.supportingText { Text(text).font(.title2) }
-            }
+        }
+    }
+
+    private func replay(_ recording: ClozeReviewSession.Recording) {
+        Task {
+            guard recording == session.recording else { return }
+            await session.play(store: store, player: player)
         }
     }
 
@@ -105,15 +121,20 @@ struct ClozeStudyReviewView: View {
 
     private func begin() async {
         await session.begin(card: card, practice: practice, store: store, lesson: lesson)
-        guard session.prompt?.card.shouldAutoplayPromptAudio == true, !session.revealed else { return }
-        await session.play(store: store, player: player)
+        guard !Task.isCancelled, let frozen = session.prompt?.card else { return }
+        if frozen.shouldAutoplayPromptAudio, !session.revealed {
+            await session.play(store: store, player: player)
+        } else if let answer = frozen.presentation.back.audioURL {
+            // Warm the selected sentence without recording a playback or revealing it.
+            _ = await store.playableMediaURL(for: answer)
+        }
     }
 
     private func reveal() {
         player.stop()
         do {
             try session.reveal(store: store)
-            Task { await session.play(store: store, player: player) }
+            if let recording = session.recording { replay(recording) }
         } catch { session.error = error.localizedDescription }
     }
 

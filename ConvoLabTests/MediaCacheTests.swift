@@ -5,6 +5,35 @@ import XCTest
 
 final class MediaCacheTests: XCTestCase {
     @MainActor
+    func testStudyAndRotatingURLsForSameRecordingShareOneBatchItem() async throws {
+        let paths = LockedRequestPaths()
+        let sizes = LockedRequestPaths()
+        installSuccessfulBatchHandler(paths: paths, batchSizes: sizes)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let api = APIClient(baseURL: URL(string: "https://learning-os.example")!,
+                            session: URLSession(configuration: configuration))
+        let container = try Persistence.makeContainer(inMemory: true)
+        let cache = MediaCache(initialUserID: 1, api: api, context: container.mainContext)
+        defer { try? cache.clearDownloadedMedia() }
+        let id = ClientIdentifier.ulid()
+        let urls = [
+            try XCTUnwrap(URL(string: "/api/study/media/\(id)")),
+            try XCTUnwrap(api.sameOriginResourceURL("/api/media-assets/\(id.lowercased())/content")),
+        ]
+
+        await cache.prepare(urls: urls, category: "offline-study")
+        await cache.prepare(urls: urls, category: "active-study")
+
+        XCTAssertEqual(paths.values, ["/api/study/media/batch"])
+        XCTAssertEqual(sizes.values, ["1"])
+        for url in urls {
+            let local = try XCTUnwrap(cache.localURL(for: url))
+            XCTAssertEqual(try Data(contentsOf: local), Data("bytes-\(id.lowercased())".utf8))
+        }
+    }
+
+    @MainActor
     func testPreparationDownloadsStudyMediaInBoundedBatches() async throws {
         let paths = LockedRequestPaths()
         let batchSizes = LockedRequestPaths()
