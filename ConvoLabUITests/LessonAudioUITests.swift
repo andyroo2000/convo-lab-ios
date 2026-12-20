@@ -139,15 +139,29 @@ final class LessonAudioUITests: XCTestCase {
             waitForCard(number, in: app)
         }
         app.buttons["Start quiz"].tap()
-        XCTAssertTrue(app.staticTexts["Rotating review"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Reveal answer"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Review actions"].isHittable)
+        XCTAssertFalse(app.staticTexts["Rotating review"].exists)
+        let speaker = app.buttons["StudyAnswerAudioButton"]
+        XCTAssertFalse(speaker.exists)
         app.buttons["Reveal answer"].tap()
+        XCTAssertTrue(speaker.waitForExistence(timeout: 5))
+        XCTAssertEqual(speaker.label, "Play answer audio")
+        XCTAssertTrue(speaker.isHittable)
+        XCTAssertEqual(speaker.frame.midY, app.buttons["StudyEndSessionButton"].frame.midY, accuracy: 4)
+        XCTAssertFalse(app.buttons["Play audio"].exists)
+        waitForPlayback("playing:rotating:1", in: app)
+        speaker.tap()
+        waitForPlayback("playing:rotating:2", in: app)
+        XCTAssertEqual(speaker.value as? String, "Playing")
         let good = app.buttons["Good"]
         good.tap()
         XCTAssertTrue(good.isSelected)
         XCTAssertFalse(app.buttons["Again"].isEnabled)
         XCTAssertTrue(app.buttons["Reveal answer"].waitForExistence(timeout: 5))
         XCTAssertFalse(good.exists)
-        XCTAssertFalse(app.staticTexts["Rotating review"].exists)
+        XCTAssertFalse(speaker.exists)
+        XCTAssertFalse(app.buttons["Review actions"].exists)
     }
 
     @MainActor

@@ -11,34 +11,42 @@ extension StudyStore {
         let targets = cards.compactMap { card in card.clozeTargetId.map { ($0, card) } }
         let grouped = Dictionary(grouping: targets, by: { $0.0 }).mapValues { $0.map { $0.1 } }
         clozeOfflinePreparationErrors = clozeOfflinePreparationErrors.filter { grouped[$0.key] != nil }
+        var mediaByTarget: [String: [URL]] = [:]
         for target in grouped.keys.sorted() {
             do {
-                let retriesMedia = clozeOfflinePreparationErrors[target] != nil
-                try await prepareClozeFamily(target, cards: grouped[target] ?? [], userID: userID, generation: generation, preparesMedia: preparesMedia || retriesMedia, scope: scope)
+                let lease = try await clozeStudy.prepare(targetID: target)
+                try checkClozePreparation(userID, generation: generation)
+                let urls = try clozeBundleMedia(lease)
+                if preparesMedia || clozeOfflinePreparationErrors[target] != nil {
+                    mediaByTarget[target] = urls
+                }
+                for card in grouped[target] ?? [] where card.state.queueState == "new" {
+                    try await clozeStudy.reserveIntroduction(lease: lease, cardID: card.reviewCardID, scope: scope)
+                    try checkClozePreparation(userID, generation: generation)
+                }
                 clozeOfflinePreparationErrors.removeValue(forKey: target)
             } catch {
-                guard isCurrentActivation(userID, generation: generation), !Task.isCancelled else { throw CancellationError() }
+                try checkClozePreparation(userID, generation: generation)
                 if error is CancellationError { throw error }
                 clozeOfflinePreparationErrors[target] = error.localizedDescription
             }
         }
+        try await downloadClozeMedia(mediaByTarget, userID: userID, generation: generation)
     }
 
-    private func prepareClozeFamily(_ target: String, cards: [StudyCard], userID: Int, generation: Int, preparesMedia: Bool, scope: ClozeLessonScope?) async throws {
-        let lease = try await clozeStudy.prepare(targetID: target)
+    private func checkClozePreparation(_ userID: Int, generation: Int) throws {
+        try Task.checkCancellation()
         guard isCurrentActivation(userID, generation: generation) else { throw CancellationError() }
-        let urls = try clozeBundleMedia(lease)
-        for card in cards where card.state.queueState == "new" {
-            try await clozeStudy.reserveIntroduction(lease: lease, cardID: card.reviewCardID, scope: scope)
+    }
+
+    private func downloadClozeMedia(_ bundles: [String: [URL]], userID: Int, generation: Int) async throws {
+        guard !bundles.isEmpty else { return }
+        await mediaCache.prepare(urls: bundles.values.flatMap { $0 }, category: "offline-study")
+        try checkClozePreparation(userID, generation: generation)
+        let missing = Set(bundles.keys).subtracting(cachedBundles(bundles))
+        for target in missing where clozeOfflinePreparationErrors[target] == nil {
+            clozeOfflinePreparationErrors[target] = "Some sentence audio is still unavailable. Retry when connected."
         }
-        if preparesMedia {
-            await mediaCache.prepare(urls: urls, category: "offline-study")
-            guard isCurrentActivation(userID, generation: generation) else { throw CancellationError() }
-            guard clozeMediaIsCached(urls) else {
-                throw ClozeReservePreparationError(message: "Some sentence audio is still unavailable. Retry when connected.")
-            }
-        }
-        guard isCurrentActivation(userID, generation: generation) else { throw CancellationError() }
     }
 
     func clozeBundleMedia(_ lease: ClozePreparedLease) throws -> [URL] {
@@ -53,9 +61,7 @@ extension StudyStore {
     func updateClozePreparedState(_ cards: [StudyCard], userID: Int) throws {
         let snapshot = ClozeOfflineQueueSnapshot(cards: cards, outbox: clozeStudy.outbox, at: .now)
         let rotating = cards.filter(\.requiresClozeAttempt)
-        let families = Dictionary(rotating.compactMap { snapshot.family(for: $0) }.map { ($0.lease.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let readyLeases = Set(families.values.filter(clozeMediaIsCached).map { $0.lease.id })
-        let ready = rotating.filter { readyLeases.contains(snapshot.family(for: $0)?.lease.id ?? "") }
+        let ready = preparedRotatingCards(rotating, snapshot: snapshot)
             .reduce(into: Set<String>()) { $0.formUnion(StudyCardIdentity.identifiers(for: $1)) }
         let identifiers = rotating.reduce(into: Set<String>()) { $0.formUnion(StudyCardIdentity.identifiers(for: $1)) }
         for record in try StudyClozePreparedRecords.fetch(context: context, userID: userID, identifiers: identifiers) {
@@ -64,14 +70,23 @@ extension StudyStore {
         try context.save()
     }
 
-    private func clozeMediaIsCached(_ family: ClozeOfflineQueueSnapshot.Family) -> Bool {
-        guard family.progress.requiresRefresh != true, let urls = try? clozeBundleMedia(family.lease) else { return false }
-        return clozeMediaIsCached(urls)
+    // A new bundle can replace the recordings without changing the base card.
+    // Check all current bundles in one cache lookup, including after a media clear.
+    func preparedRotatingCards(_ cards: [StudyCard], snapshot: ClozeOfflineQueueSnapshot) -> [StudyCard] {
+        let families = Dictionary(cards.compactMap { snapshot.family(for: $0) }.map { ($0.lease.id, $0) },
+                                  uniquingKeysWith: { first, _ in first })
+        let urls = families.compactMapValues { try? clozeBundleMedia($0.lease) }
+        let ready = cachedBundles(urls)
+        return cards.filter { card in
+            guard snapshot.isPrepared(card), let family = snapshot.family(for: card) else { return false }
+            return ready.contains(family.lease.id)
+        }
     }
 
-    private func clozeMediaIsCached(_ urls: [URL]) -> Bool {
-        let cached = mediaCache.cachedKeys(for: urls)
-        return urls.allSatisfy { cached.contains(MediaCache.stableCacheKey(for: $0)) }
+    private func cachedBundles(_ urls: [String: [URL]]) -> Set<String> {
+        let keys = urls.mapValues { Set($0.map(MediaCache.stableCacheKey(for:))) }
+        let cached = mediaCache.cachedKeys(forCacheKeys: Set(keys.values.joined()))
+        return Set(keys.filter { $0.value.isSubset(of: cached) }.keys)
     }
 
     func canActivateOfflineCloze(_ card: StudyCard, snapshot: ClozeOfflineQueueSnapshot, excluding families: Set<String>) -> Bool {

@@ -110,12 +110,29 @@ extension StudyStore {
         scheduleNextOfflineActivation()
 
         if preparesMedia {
-            await mediaCache.prepare(urls: activeCards.flatMap(\.mediaURLs), category: "active-study")
+            await prepareReviewMedia(activeCards, load: load)
         }
         if sessionLoadingService.isCurrent(load) {
             markPrepared(cards: activeCards)
             lastSessionRefreshAt = .now
         }
+    }
+
+    private func prepareReviewMedia(_ cards: [StudyCard], load: StudySessionLoad) async {
+        let ordinary = cards.filter { !$0.requiresClozeAttempt }
+        await mediaCache.prepare(urls: ordinary.flatMap(\.mediaURLs), category: "active-study")
+
+        // The production card is only an anchor. Cache every possible sentence without
+        // starting a prompt, reserving a lesson introduction or advancing the rotation.
+        var urls: Set<URL> = []
+        for target in Set(cards.compactMap(\.clozeTargetId)).sorted() {
+            guard sessionLoadingService.isCurrent(load), !Task.isCancelled else { return }
+            guard let lease = try? await clozeStudy.prepare(targetID: target),
+                  let media = try? clozeBundleMedia(lease) else { continue }
+            urls.formUnion(media)
+        }
+        guard sessionLoadingService.isCurrent(load), !Task.isCancelled else { return }
+        await mediaCache.prepare(urls: Array(urls), category: "active-study")
     }
 
     /// A foreground sync must not replace a frozen lesson batch with review cards.

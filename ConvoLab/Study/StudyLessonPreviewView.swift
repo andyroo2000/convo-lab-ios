@@ -75,18 +75,21 @@ struct StudyLessonPreviewView<EndControl: View>: View {
             } else {
                 Button("Retry lesson") { Task { await begin() } }
             }
-            if let error = session.error { Text(error).foregroundStyle(.red) }
+            if let error = session.error {
+                Text(error).foregroundStyle(.red)
+            } else if session.audioUnavailable {
+                Text("Audio is not available offline.").font(.callout).foregroundStyle(.secondary)
+            }
         }
     }
 
     @ViewBuilder
     private var replay: some View {
-        if let prompt = session.prompt, prompt.card.presentation.back.audioURL != nil {
-            let trackID = "cloze-\(prompt.event.attemptId)-answer"
+        if let recording = session.recording, recording.surface == .answer {
             Button {
                 Task { await session.play(store: store, player: player) }
             } label: {
-                StudyLessonReplayLabel(playing: player.isCurrent(trackID) && player.isPlaying)
+                StudyLessonReplayLabel(playing: player.isCurrent(recording.trackID) && player.isPlaying)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Play card audio")

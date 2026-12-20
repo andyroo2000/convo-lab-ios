@@ -244,10 +244,7 @@ final class MediaCache {
                 itemCount: uncachedURLs.count
             )
         }
-        let batchable = uncachedURLs.compactMap { url -> (url: URL, id: String)? in
-            guard let id = Self.studyMediaID(for: url) else { return nil }
-            return (url, id)
-        }
+        let batchable = studyMediaByID(uncachedURLs)
         guard let batchResult = await prepareBatches(
             batchable,
             category: category,
@@ -276,18 +273,29 @@ final class MediaCache {
         }
     }
 
+    private func studyMediaByID(_ urls: [URL]) -> [String: [URL]] {
+        var grouped: [String: [URL]] = [:]
+        for url in urls {
+            guard let resource = api.sameOriginResourceURL(url.absoluteString),
+                  let id = Self.studyMediaID(for: resource) else { continue }
+            grouped[id, default: []].append(url)
+        }
+        return grouped
+    }
+
     private func prepareBatches(
-        _ batchable: [(url: URL, id: String)],
+        _ batchable: [String: [URL]],
         category: String,
         userID: Int,
         generation: Int
     ) async -> BatchPreparationResult? {
         var aggregate = BatchPreparationResult()
-        for offset in stride(from: 0, to: batchable.count, by: Self.batchSize) {
-            let end = min(offset + Self.batchSize, batchable.count)
-            let chunk = Array(batchable[offset..<end])
+        let ids = Array(batchable.keys)
+        for offset in stride(from: 0, to: ids.count, by: Self.batchSize) {
+            let end = min(offset + Self.batchSize, ids.count)
             guard let result = await prepareBatch(
-                chunk,
+                ids: Array(ids[offset..<end]),
+                urlsByID: batchable,
                 category: category,
                 userID: userID,
                 generation: generation
@@ -326,7 +334,8 @@ final class MediaCache {
     }
 
     private func prepareBatch(
-        _ chunk: [(url: URL, id: String)],
+        ids: [String],
+        urlsByID: [String: [URL]],
         category: String,
         userID: Int,
         generation: Int
@@ -335,36 +344,18 @@ final class MediaCache {
             let response: StudyMediaBatchResponse = try await api.request(
                 "/api/study/media/batch",
                 method: "POST",
-                body: StudyMediaBatchRequest(ids: chunk.map(\.id))
+                body: StudyMediaBatchRequest(ids: ids)
             )
             guard isCurrentOperation(userID: userID, generation: generation) else {
                 return nil
             }
-            let urlsByID = Dictionary(
-                chunk.map { ($0.id.lowercased(), $0.url) },
-                uniquingKeysWith: { first, _ in first }
-            )
             var result = BatchPreparationResult()
-            for item in response.items {
-                guard let remoteURL = urlsByID[item.id.lowercased()] else {
-                    continue
-                }
-                let cacheKey = Self.stableCacheKey(for: remoteURL)
-                let temporaryURL = FileManager.default.temporaryDirectory
-                    .appending(path: UUID().uuidString)
-                do {
-                    try item.data.write(to: temporaryURL, options: .atomic)
-                    _ = try persistTemporaryFile(
-                        temporaryURL,
-                        mimeType: item.mimeType,
-                        remoteURL: remoteURL,
-                        category: category,
-                        cacheKey: cacheKey,
-                        userID: userID
-                    )
-                    result.preparedKeys.insert(cacheKey)
-                } catch {
-                    try? FileManager.default.removeItem(at: temporaryURL)
+            for item in response.items where ids.contains(item.id.lowercased()) {
+                // Both routes can reference one asset. Preserve each URL's existing offline key.
+                for url in urlsByID[item.id.lowercased()] ?? [] {
+                    if let key = try? cacheBatchItem(item, for: url, category: category, userID: userID) {
+                        result.preparedKeys.insert(key)
+                    }
                 }
             }
             return result
@@ -376,7 +367,7 @@ final class MediaCache {
             // into a burst of individual requests that starves sync calls.
             var result = BatchPreparationResult()
             result.deferredKeys = Set(
-                chunk.map { Self.stableCacheKey(for: $0.url) }
+                ids.flatMap { urlsByID[$0] ?? [] }.map(Self.stableCacheKey(for:))
             )
             return result
         } catch {
@@ -388,18 +379,28 @@ final class MediaCache {
         }
     }
 
+    private func cacheBatchItem(
+        _ item: StudyMediaBatchResponse.Item, for url: URL, category: String, userID: Int
+    ) throws -> String {
+        let key = Self.stableCacheKey(for: url)
+        let temporaryURL = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: temporaryURL) }
+        try item.data.write(to: temporaryURL, options: .atomic)
+        _ = try persistTemporaryFile(temporaryURL, mimeType: item.mimeType, remoteURL: url,
+                                     category: category, cacheKey: key, userID: userID)
+        return key
+    }
+
     private static func studyMediaID(for url: URL) -> String? {
-        let components = url.path.split(separator: "/")
-        guard
-            components.count == 4,
-            components[0] == "api",
-            components[1] == "study",
-            components[2] == "media"
-        else {
-            return nil
+        let parts = url.path.split(separator: "/")
+        guard parts.count == 4, parts[0] == "api" else { return nil }
+        let id: String
+        switch (parts[1], parts[2], parts[3]) {
+        case ("study", "media", let value): id = String(value)
+        case ("media-assets", let value, "content"): id = String(value)
+        default: return nil
         }
-        let id = String(components[3])
-        guard id.count == 26 else { return nil }
+        guard ClientIdentifier.isULID(id) else { return nil }
         return id.lowercased()
     }
 
@@ -481,12 +482,10 @@ final class MediaCache {
                 }
             )
         )
-        for record in records where
-            record.category == category
-                && record.remoteURL.hasPrefix(cacheKeyPrefix)
-                && record.remoteURL != cacheKeyToKeep
-        {
+        for record in records where record.remoteURL.hasPrefix(cacheKeyPrefix) {
             guard
+                record.category == category,
+                record.remoteURL != cacheKeyToKeep,
                 inFlightDownloads["\(userID):\(record.remoteURL)"] == nil,
                 inFlightRefreshes["\(userID):\(record.remoteURL)"] == nil
             else {
