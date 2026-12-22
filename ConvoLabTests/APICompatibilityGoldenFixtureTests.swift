@@ -5,8 +5,8 @@ import XCTest
 
 @MainActor
 final class APICompatibilityGoldenFixtureTests: XCTestCase {
-    private static let providerCommit = "59bfdbed8bfc1a4125b34cd0f0f0c36d4acfedff"
-    private static let manifestSHA256 = "996578aa5fc06adfad8d71fc3c318129d34a181f05f2df81a8e2d75332b2c182"
+    private static let providerCommit = "74235fecbdf11923f43d3ea6045584f122badbe7"
+    private static let manifestSHA256 = "ca33ade33692e1cb76f23e81a9d433adb7b3aaa76bf3141410c10c789dde941d"
 
     private static let expectedFixtures: [String: ExpectedFixture] = [
         "study-card-summary.v1": .init(
@@ -21,7 +21,7 @@ final class APICompatibilityGoldenFixtureTests: XCTestCase {
         ),
         "study-activity-analytics.v1": .init(
             file: "study-activity-analytics-v1",
-            sha256: "139ebccb5a1a7d68ab8ed4be2d0f8c7a96bd9d9be35a5ccfdb59f53c61ce8418",
+            sha256: "3b97295e10ab77a0e616f2ef32634008145fce348d33f5617e44bf229078eec5",
             producer: "App\\Domain\\Study\\Actions\\BuildStudyActivityAnalyticsAction"
         ),
         "daily-audio-practice.v1": .init(
@@ -31,7 +31,7 @@ final class APICompatibilityGoldenFixtureTests: XCTestCase {
         ),
         "personal-weekly-recap.v1": .init(
             file: "personal-weekly-recap-v1",
-            sha256: "0c81e9495d703db1ded8e73d4cf46422f8ce21813fd5828635961758e7aa7d2b",
+            sha256: "b940e1c0b3bced7074ff1fd487b1a11a929739dd3add9c8ed4f7f1dd7c46c9d8",
             producer: "App\\Domain\\Study\\Actions\\BuildPersonalWeeklyRecapAction"
         ),
         "known-kanji.v2": .init(

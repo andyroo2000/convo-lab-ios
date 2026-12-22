@@ -1,11 +1,14 @@
 # ConvoLab for iOS
 
-A native, local-first iOS client for the ConvoLab study experience, backed by
-[learning-os](https://github.com/andyroo2000/learning-os).
+I use [ConvoLab](https://convo-lab.com/) to write in Japanese and practice listening. This is the native SwiftUI client. It shares a [Learning OS](https://github.com/andyroo2000/learning-os) backend with the [web app](https://github.com/andyroo2000/convo-lab) and [Android client](https://github.com/andyroo2000/convo-lab-android).
 
-## Scope
+## Journal
 
-The first release targets iOS 26 and focuses on:
+Start an entry on your phone, save a draft, and continue on another device. The tutor can ask what you meant before suggesting a correction. Review the changes, edit the final entry, and listen to it read aloud. The [Journal code](ConvoLab/Journal) covers draft persistence, synchronization, narration, and tutor conversations.
+
+## Study and offline use
+
+The following features depend on account access.
 
 - Email/password authentication with a mobile bearer token stored in Keychain.
 - Invite-code account creation, profile/password management, and account deletion.
@@ -23,9 +26,12 @@ furigana are available through the study settings.
 
 - Xcode 26.3 or later
 - iOS 26 simulator or device
-- A running or deployed learning-os API
+- A running or deployed Learning OS API for real accounts
+- Node.js and npm for preparing the bundled typing engine
 
 ## Configuration
+
+Before the first build, run `node scripts/prepare-japanese-input.mjs` from the repository root to fetch the pinned input engine, verify the model, and build the local web assets.
 
 The checked-in debug configuration points at `http://127.0.0.1:8000`. To use another API,
 copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` and set `API_BASE_URL`.
