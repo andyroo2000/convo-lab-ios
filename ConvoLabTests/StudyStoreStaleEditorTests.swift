@@ -5,6 +5,62 @@ import XCTest
 
 extension StudyStoreTests {
     @MainActor
+    func testEditingOfflineKeepsTheSameReviewAndScheduleUntilRated() async throws {
+        let container = try Persistence.makeContainer(inMemory: true)
+        let date = ISO8601Milliseconds.canonicalDate(.now.addingTimeInterval(-3600))
+        let first = makeCard(id: "furniture", revision: 3, expression: "これは家具です。",
+                             dueAt: date, scheduler: .object(["reps": .number(4)]), masteryLevel: "guru")
+        let second = makeCard(id: "cup", expression: "このカップで水を飲みます。", dueAt: date)
+        let client = makeClient { _ in throw URLError(.notConnectedToInternet) }
+        let store = makeEditorStore(container: container, client: client)
+        defer { store.deactivate() }
+        try store.localCardRepository.replaceActiveSession(with: [first, second], userID: 1)
+        store.cards = [first, second]
+        var draft = StudyCardDraft(card: first)
+        draft.answerMeaning = "This is furniture."
+
+        try await store.updateCard(first, draft: draft)
+
+        let persisted = try store.localCardRepository.activeCards(userID: 1)
+        for queue in [store.cards, persisted] {
+            XCTAssertEqual(queue.map(\.id), [first.id, second.id])
+            let edited = try XCTUnwrap(queue.first)
+            XCTAssertEqual(edited.answer["meaning"]?.stringValue, draft.answerMeaning)
+            XCTAssertEqual(edited.state, first.state)
+            XCTAssertEqual(edited.masteryLevel, first.masteryLevel)
+        }
+        XCTAssertTrue(store.sessionCompletedCardIDs.isEmpty)
+        XCTAssertEqual(store.pendingOfflineReviewCount, 0)
+    }
+
+    @MainActor
+    func testEditMatchesLocalAliasInFirstLookAndDuringReviewSync() async throws {
+        for lesson in [true, false] {
+            let container = try Persistence.makeContainer(inMemory: true)
+            let local = makeCard(id: "local", syncId: "server", revision: 3, expression: "これは家具です。")
+            let displayed = local.replacingIdentity(id: "server", syncId: "server")
+            let next = makeCard(id: "next", expression: "このカップで水を飲みます。")
+            let client = makeClient { _ in throw URLError(.notConnectedToInternet) }
+            let store = makeEditorStore(container: container, client: client)
+            defer { store.deactivate() }
+            try store.localCardRepository.replaceActiveSession(with: [next, local], userID: 1)
+            if lesson { store.beginLessonSessionPresentation() }
+            store.cards = [displayed, next]
+            var draft = StudyCardDraft(card: displayed)
+            draft.answerMeaning = "This is furniture."
+
+            try await store.updateCard(displayed, draft: draft)
+
+            XCTAssertEqual(store.cards.map(\.id), ["server", "next"])
+            let edited = try XCTUnwrap(store.cards.first)
+            XCTAssertEqual(edited.answer["meaning"]?.stringValue, draft.answerMeaning)
+            XCTAssertEqual(edited.state, displayed.state)
+            XCTAssertEqual(try store.currentLocalCard(for: edited).id, "local")
+            XCTAssertEqual(store.pendingOfflineReviewCount, 0)
+        }
+    }
+
+    @MainActor
     func testStaleEditorSnapshotSavesAgainstCanonicalLocalCard() async throws {
         let container = try Persistence.makeContainer(inMemory: true)
         let clientID = "01J000000000000000000000SE"

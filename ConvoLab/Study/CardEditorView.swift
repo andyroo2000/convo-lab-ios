@@ -14,6 +14,7 @@ struct CardEditorView: View {
     let card: StudyCard?
     let serverDraft: StudyManualCardDraft?
     let timeStore: StudyTimeStore?
+    private let contentOnly: Bool
     private let isRecoveringPendingCreate: Bool
     @Environment(\.scenePhase) private var scenePhase
 
@@ -57,13 +58,15 @@ struct CardEditorView: View {
         initialCreationKind: StudyCardCreationKind? = nil,
         initialDraft: StudyCardDraft? = nil,
         initialClientDraftID: String? = nil,
-        timeStore: StudyTimeStore? = nil
+        timeStore: StudyTimeStore? = nil,
+        contentOnly: Bool = false
     ) {
         self.store = store
         self.player = player
         self.card = card
         self.serverDraft = serverDraft
         self.timeStore = timeStore
+        self.contentOnly = contentOnly
         var resolvedInitialDraft = Self.resolveInitialDraft(
             card: card,
             serverDraft: serverDraft,
@@ -171,7 +174,7 @@ struct CardEditorView: View {
                         .task { await store.refreshPiles() }
                     }
 
-                    if let card {
+                    if let card, !contentOnly {
                         if let targetID = card.clozeTargetId {
                             Section("Rotating cloze") {
                                 NavigationLink("Manage contexts") {
@@ -204,7 +207,7 @@ struct CardEditorView: View {
                         .foregroundStyle(.red)
                         .accessibilityIdentifier("card-editor-error")
                 }
-                if card != nil {
+                if card != nil, !contentOnly {
                     Section {
                         Button("Delete Card", role: .destructive) {
                             Task { await deleteCard() }

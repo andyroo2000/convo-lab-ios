@@ -10,6 +10,7 @@ struct ClozeLocalSnapshot: nonisolated Codable, Sendable {
     var preparing: [String: String] = [:]
     var prompts: [String: ClozeFrozenPrompt] = [:]
     var pending: [ClozePendingUpload] = []
+    var edits: [ClozeReviewEdit] = []
     var outcomes: [String: ClozeOfflineOutcome] = [:]
     var outcomeRecordedAt: [String: Date] = [:]
     var legacyLeases: [String: ClozePreparedLease] = [:]
@@ -17,6 +18,7 @@ struct ClozeLocalSnapshot: nonisolated Codable, Sendable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
+        case edits
         case undos, reports, playbacks, introductionRequests, progress, leaseIDs, preparing, prompts, pending, outcomes, outcomeRecordedAt
         case legacyLeases = "leases"
     }
@@ -32,6 +34,7 @@ struct ClozeLocalSnapshot: nonisolated Codable, Sendable {
         preparing = try fields.decode([String: String].self, forKey: .preparing)
         prompts = try fields.decode([String: ClozeFrozenPrompt].self, forKey: .prompts)
         pending = try fields.decode([ClozePendingUpload].self, forKey: .pending)
+        edits = try fields.decodeIfPresent([ClozeReviewEdit].self, forKey: .edits) ?? []
         outcomes = try fields.decode([String: ClozeOfflineOutcome].self, forKey: .outcomes)
         outcomeRecordedAt = try fields.decodeIfPresent([String: Date].self, forKey: .outcomeRecordedAt) ?? [:]
         legacyLeases = try fields.decodeIfPresent([String: ClozePreparedLease].self, forKey: .legacyLeases) ?? [:]

@@ -10,7 +10,9 @@ struct ClozeStudyReviewView<Navigation: View>: View {
     let queueCounts: StudyQueueCountsView
     @ViewBuilder var navigation: Navigation
     let completed: (ClozeLocalGradeResult, ReviewRating) -> Void
+    var editingChanged: (Bool) -> Void = { _ in }
     @State private var session = ClozeReviewSession()
+    @State private var editing = false
     @State private var confirmsRecovery = false
     @State private var recovering = false
 
@@ -23,6 +25,11 @@ struct ClozeStudyReviewView<Navigation: View>: View {
             StudyReviewHeader(progress: progress, queueCounts: queueCounts) {
                 navigation
             } actions: {
+                if session.revealed {
+                    ClozeReviewEditButton(session: session, store: store, player: player,
+                                          presented: $editing, editingChanged: editingChanged)
+                        .disabled(controlsDisabled)
+                }
                 menu.disabled(controlsDisabled)
                 if let recording = session.recording, recording.surface == .answer {
                     StudyAnswerReplayButton(player: player, trackID: recording.trackID,
@@ -80,6 +87,9 @@ struct ClozeStudyReviewView<Navigation: View>: View {
 
     private var menu: some View {
         Menu {
+            if session.revealed {
+                Button("Edit card", systemImage: "pencil") { editing = true }
+            }
             if session.prompt?.event.contextId != nil {
                 Button("Problem with this example", systemImage: "flag") { report() }
             }

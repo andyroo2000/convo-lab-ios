@@ -3,6 +3,25 @@ import XCTest
 
 final class ClozeLocalStorageTests: XCTestCase {
     @MainActor
+    func testRelaunchReleasesPracticeEditsWithoutDroppingTheirExposure() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = ClozeLocalStorage(userID: 41, root: root)
+        let event = ClozeOfflineEvent(id: "receipt", attemptId: "attempt", cardId: "card", contextId: "context",
+                                     contextRevision: 2, kind: .practice, shownAt: .now, timeZone: "UTC")
+        var state = ClozeLocalSnapshot()
+        state.prompts["target"] = ClozeFrozenPrompt(targetID: "target", leaseID: "lease", card: card(), event: event)
+        state.pending = [ClozePendingUpload(targetID: "target", leaseID: "lease", event: event)]
+        state.edits = [ClozeReviewEdit(targetID: "target", attemptID: event.attemptId,
+                                       change: .context(id: "context", version: 3, content: .init()))]
+        try storage.save(state)
+        let restored = try storage.load()
+        XCTAssertTrue(restored.prompts.isEmpty)
+        XCTAssertEqual(restored.pending.first?.event.id, "receipt")
+        XCTAssertEqual(restored.edits, state.edits)
+    }
+
+    @MainActor
     func testFrozenPromptAndPendingExposureSurviveRelaunchWithoutCrossingAccounts() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

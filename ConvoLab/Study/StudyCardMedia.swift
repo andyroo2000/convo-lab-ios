@@ -1,48 +1,38 @@
 import SwiftUI
 
-struct StudyCardAudioButton: View {
-    let remoteURL: URL
-    let trackID: String
-    let label: String
-    let autoplay: Bool
-    let store: StudyStore
-    let player: StudyAudioPlayer
+@MainActor
+@Observable
+final class StudyLessonPlayback {
+    private(set) var request: Task<Void, Never>?
+    private(set) var unavailable = false
 
-    @State private var localURL: URL?
-    @State private var didAttemptLoad = false
-
-    var body: some View {
-        let playing = player.isCurrent(trackID) && player.isPlaying
-        Button {
-            guard let localURL else { return }
-            player.play(url: localURL, trackID: trackID)
-        } label: {
-            StudyLessonReplayLabel(playing: playing)
+    func play(card: StudyCard, session: ClozeReviewSession, store: StudyStore, player: StudyAudioPlayer) {
+        guard request == nil, !player.isBlockedByLongFormAudio else { return }
+        let generation = store.accountActivationGeneration
+        request = Task {
+            defer { if !Task.isCancelled { request = nil } }
+            guard !Task.isCancelled, generation == store.accountActivationGeneration else { return }
+            if card.requiresClozeAttempt {
+                await session.play(store: store, player: player)
+            } else if let url = card.audioURL {
+                // Recheck the cache at tap time so a failed lesson download can recover in place.
+                let local = await store.playableMediaURL(for: url)
+                guard !Task.isCancelled, generation == store.accountActivationGeneration else { return }
+                unavailable = local == nil
+                if let local { player.play(url: local, trackID: Self.trackID(for: card)) }
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .accessibilityValue(playing ? "Playing" : "Not playing")
-        .disabled(localURL == nil || player.isBlockedByLongFormAudio)
-        .accessibilityHint(
-            player.isBlockedByLongFormAudio
-                ? "Pause Daily Audio before playing a study card."
-                : didAttemptLoad && localURL == nil
-                ? "Audio is not available offline."
-                : "Plays downloaded study audio."
-        )
-        .task(id: "\(trackID)|autoplay:\(autoplay)") { await loadAudio() }
     }
 
-    private func loadAudio() async {
-        didAttemptLoad = false
-        localURL = nil
-        let resolvedURL = await store.playableMediaURL(for: remoteURL)
-        guard !Task.isCancelled else { return }
-        localURL = resolvedURL
-        didAttemptLoad = true
-        if autoplay, let resolvedURL {
-            player.play(url: resolvedURL, trackID: trackID)
-        }
+    static func trackID(for card: StudyCard) -> String {
+        "study-lesson-\(card.id)"
+    }
+
+    func stop(player: StudyAudioPlayer) {
+        request?.cancel()
+        request = nil
+        unavailable = false
+        player.stop()
     }
 }
 

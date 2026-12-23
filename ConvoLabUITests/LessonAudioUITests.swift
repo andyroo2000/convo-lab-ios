@@ -29,7 +29,10 @@ final class LessonAudioUITests: XCTestCase {
         waitForCard(3, in: app)
         waitForPlayback("idle", in: app)
         XCTAssertTrue(play.exists)
-        XCTAssertFalse(play.isEnabled, "Unavailable audio must not replay the preceding card")
+        XCTAssertTrue(play.isEnabled)
+        play.tap()
+        XCTAssertTrue(app.staticTexts["LessonAudioUnavailable"].waitForExistence(timeout: 5))
+        waitForPlayback("idle", in: app)
         app.buttons["Next"].tap()
         waitForCard(4, in: app)
         XCTAssertTrue(play.isEnabled)
@@ -57,6 +60,42 @@ final class LessonAudioUITests: XCTestCase {
         add(screenshot)
         waitForPlayback("idle", in: app)
         XCTAssertFalse(play.exists)
+    }
+
+    @MainActor
+    func testFirstLookCanRetryAnImportedRecognitionClipWithoutChangingCards() {
+        let app = launchLesson(retryClip: true)
+        XCTAssertTrue(app.staticTexts["Imported recording"].exists)
+        waitForPlayback("idle", in: app)
+
+        let play = app.buttons["StudyLessonAudioButton"]
+        play.tap()
+        let unavailable = app.staticTexts["LessonAudioUnavailable"]
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 5))
+        XCTAssertTrue(play.isEnabled)
+        play.tap()
+        waitForPlayback("playing:first", in: app)
+        XCTAssertFalse(unavailable.exists)
+        waitForCard(1, in: app)
+    }
+
+    @MainActor
+    func testListenQuizCanRetryAndReuseTheLessonRecordingOnReveal() {
+        let app = launchLesson(retryClip: true)
+        startQuiz(in: app)
+        let unavailable = app.staticTexts["StudyAudioUnavailable"]
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 5))
+        let prompt = app.buttons["Play prompt audio"]
+        XCTAssertTrue(prompt.isEnabled)
+        prompt.tap()
+        waitForPlayback("playing:other", in: app)
+        XCTAssertFalse(unavailable.exists)
+        app.buttons["Reveal answer"].tap()
+        let speaker = app.buttons["StudyAnswerAudioButton"]
+        XCTAssertTrue(speaker.waitForExistence(timeout: 5))
+        let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'Playing'"), object: speaker)
+        XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 5), .completed)
+        XCTAssertTrue(app.buttons["Good"].isHittable)
     }
 
     @MainActor
@@ -154,6 +193,13 @@ final class LessonAudioUITests: XCTestCase {
         speaker.tap()
         waitForPlayback("playing:rotating:2", in: app)
         XCTAssertEqual(speaker.value as? String, "Playing")
+        let pencil = app.buttons["StudyAnswerEditButton"]
+        XCTAssertTrue(pencil.isHittable)
+        pencil.tap()
+        let sentence = app.descendants(matching: .any)["card-editor-sentence"].firstMatch
+        XCTAssertTrue(sentence.waitForExistence(timeout: 5))
+        XCTAssertEqual(sentence.value as? String, "犬は[元気]です。")
+        app.buttons["Cancel"].tap()
         let good = app.buttons["Good"]
         good.tap()
         XCTAssertTrue(good.isSelected)
@@ -217,20 +263,26 @@ final class LessonAudioUITests: XCTestCase {
     @MainActor
     private func openQuizAnswer(contentSize: String? = nil) -> XCUIApplication {
         let app = launchLesson(contentSize: contentSize)
-        for number in 2...4 {
-            app.buttons["Next"].tap()
-            waitForCard(number, in: app)
-        }
-        app.buttons["Start quiz"].tap()
+        startQuiz(in: app)
         app.buttons["Reveal answer"].tap()
         XCTAssertTrue(app.buttons["Good"].waitForExistence(timeout: 5))
         return app
     }
 
     @MainActor
-    private func launchLesson(contentSize: String? = nil) -> XCUIApplication {
+    private func startQuiz(in app: XCUIApplication) {
+        for number in 2...4 {
+            app.buttons["Next"].tap()
+            waitForCard(number, in: app)
+        }
+        app.buttons["Start quiz"].tap()
+    }
+
+    @MainActor
+    private func launchLesson(contentSize: String? = nil, retryClip: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-test-fixture", "offline-review", "-ui-test-lesson-audio"]
+        if retryClip { app.launchArguments.append("-ui-test-lesson-retry") }
         if let contentSize {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", contentSize]
         }

@@ -5,6 +5,51 @@ import XCTest
 
 extension StudyStoreTests {
     @MainActor
+    func testLeavingFirstLookCancelsLatePlaybackOfThePreviousCard() async throws {
+        let pending = LockedDeferredResponse()
+        let client = makeDeferredClient { _, completion in pending.hold(completion) }
+        let container = try Persistence.makeContainer(inMemory: true)
+        let cache = MediaCache(initialUserID: 1, api: client, context: container.mainContext)
+        let store = StudyStore(initialUserID: 1, api: client, context: container.mainContext, mediaCache: cache)
+        defer {
+            MockURLProtocol.deferredHandler = nil
+            try? cache.clearDownloadedMedia()
+            store.deactivate()
+        }
+        let player = StudyAudioPlayer(isLongFormAudioPlaying: { false })
+        let playback = StudyLessonPlayback()
+        let card = makeCard(id: "first", expression: "音声", mediaURL: "/api/study/media/\(ClientIdentifier.ulid())")
+        playback.play(card: card, session: ClozeReviewSession(), store: store, player: player)
+        let request = try XCTUnwrap(playback.request)
+        await waitUntil { pending.hasPendingResponse }
+        XCTAssertTrue(pending.hasPendingResponse)
+
+        playback.stop(player: player)
+        pending.succeed(with: Self.response(data: Data("audio".utf8)))
+        await request.value
+
+        XCTAssertTrue(request.isCancelled)
+        XCTAssertNil(playback.request)
+        XCTAssertFalse(player.isCurrent(StudyLessonPlayback.trackID(for: card)))
+        XCTAssertFalse(playback.unavailable)
+    }
+
+    @MainActor
+    func testDailyAudioBlocksFirstLookWithoutRequestingOrLosingTheClip() async throws {
+        let scenario = try makeMediaPolicyScenario()
+        defer { scenario.store.deactivate() }
+        let playback = StudyLessonPlayback()
+        let player = StudyAudioPlayer(isLongFormAudioPlaying: { true })
+        let card = makeCard(id: "first", expression: "音声", mediaURL: "/api/study/media/\(ClientIdentifier.ulid())")
+
+        playback.play(card: card, session: ClozeReviewSession(), store: scenario.store, player: player)
+
+        XCTAssertNil(playback.request)
+        XCTAssertFalse(playback.unavailable)
+        XCTAssertTrue(scenario.paths.values.isEmpty)
+    }
+
+    @MainActor
     func testAutomaticSyncUpdatesMetadataWithoutDownloadingStudyMedia() async throws {
         let scenario = try makeMediaPolicyScenario()
         defer { scenario.store.deactivate() }

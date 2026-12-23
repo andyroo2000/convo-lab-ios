@@ -16,6 +16,10 @@ final class ClozeOfflineOutbox {
         Set(state.pending.map(\.targetID)).union(state.playbacks.map(\.targetID)).union(state.reports.map(\.targetID)).union(state.undos.map(\.targetID))
     }
 
+    var syncTargetIDs: Set<String> {
+        pendingTargetIDs.union(state.edits.map(\.targetID))
+    }
+
     init(api: APIClient, root: URL = URL.applicationSupportDirectory.appending(path: "RotatingCloze")) {
         self.api = api
         storageRoot = root
@@ -153,7 +157,31 @@ final class ClozeOfflineOutbox {
                 continue
             }
             if try await drainActivity(userID: userID, generation: operationGeneration, token: token, reconcile: reconcile) { continue }
+            if let edit = nextReviewEdit {
+                try await submitEdit(edit, userID: userID, generation: operationGeneration, token: token)
+                continue
+            }
             return
+        }
+    }
+
+    private func submitEdit(_ edit: ClozeReviewEdit, userID: Int, generation: Int, token: String?) async throws {
+        guard let token else { throw CancellationError() }
+        do {
+            try await edit.apply(api: api, token: token)
+        } catch {
+            try ensureActive(userID, generation: generation)
+            guard edit.isConflict(error) else { throw error }
+            try update { snapshot in
+                guard let index = snapshot.edits.firstIndex(where: { $0.id == edit.id }) else { return }
+                snapshot.edits[index].rejection = "Couldn’t apply the card edit. " + error.localizedDescription
+            }
+            return
+        }
+        try ensureActive(userID, generation: generation)
+        try update { snapshot in
+            snapshot.edits.removeAll { $0.id == edit.id }
+            if let id = snapshot.leaseIDs[edit.targetID] { snapshot.progress[id]?.requiresRefresh = true }
         }
     }
 

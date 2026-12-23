@@ -5,6 +5,164 @@ final class ClozeContextEditorSessionTests: XCTestCase {
     override func tearDown() { MockURLProtocol.handler = nil; super.tearDown() }
 
     @MainActor
+    func testReviewSentenceBracketsKeepScalarOffsetsAndRequireMatchingAudio() async throws {
+        let sentence = "🌧️雨で雨。"
+        let content = ClozeContextContent(sentence: sentence, reading: sentence, translation: "Rain.",
+                                          audioAssetID: "clip", audioText: sentence)
+        let parsed = try XCTUnwrap(content.replacingSentence("🌧️雨で[雨]。"))
+        XCTAssertEqual(parsed.reviewSentence, "🌧️雨で[雨]。")
+        XCTAssertEqual(parsed.blankStart, "🌧️雨で".unicodeScalars.count)
+        XCTAssertNil(parsed.reviewValidationError)
+        XCTAssertNil(content.replacingSentence("[雨]で[雨]。"))
+        XCTAssertNil(content.replacingSentence("雨で雨。"))
+        var wrongAudio = parsed
+        wrongAudio.audioText = "Other sentence"
+        XCTAssertNotNil(wrongAudio.reviewValidationError)
+    }
+
+    @MainActor
+    func testReviewEditPreservesShownAttemptAndPublishesOnlyAfterGradeAcrossRestart() async throws {
+        let fixture = try ClozeReviewFixture(client: client())
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        fixture.store.api.setAccessToken("owner")
+        let outbox = fixture.store.clozeStudy.outbox
+        let session = ClozeReviewSession()
+        await session.begin(card: fixture.card, practice: false, store: fixture.store)
+        try session.reveal(store: fixture.store)
+        let prompt = try XCTUnwrap(session.prompt)
+        let receipts = outbox.state.pending.map(\.event.id)
+        let saved = try await saveReviewFixture(fixture, prompt: prompt)
+        XCTAssertEqual(outbox.state.pending.map(\.event.id), receipts)
+        XCTAssertEqual(outbox.state.prompts["target"]?.event.id, prompt.event.id)
+        XCTAssertEqual(outbox.state.progress["lease"]?.cards["card"]?.state, fixture.card.state)
+        XCTAssertNil(outbox.nextReviewEdit)
+        XCTAssertEqual(outbox.state.edits.count, 1)
+        outbox.deactivate()
+        try outbox.activate(userID: 1)
+        XCTAssertEqual(outbox.state.edits.first?.attemptID, prompt.event.attemptId)
+        let grade = try session.grade(.good, store: fixture.store)
+        XCTAssertFalse(grade.practice)
+        XCTAssertEqual(grade.event.attemptId, prompt.event.attemptId)
+        XCTAssertNil(outbox.nextReviewEdit)
+        try await flushReviewFixture(outbox, saved: saved, attempt: prompt.event.attemptId)
+        XCTAssertTrue(outbox.state.edits.isEmpty)
+        XCTAssertTrue(outbox.state.pending.isEmpty)
+        XCTAssertEqual(outbox.state.progress["lease"]?.requiresRefresh, true)
+        XCTAssertEqual(outbox.state.progress["lease"]?.cards["card"]?.state, grade.after.state)
+        XCTAssertThrowsError(try outbox.requireCurrent(prompt))
+    }
+
+    @MainActor
+    private func saveReviewFixture(_ fixture: ClozeReviewFixture, prompt: ClozeFrozenPrompt) async throws -> ClozeEditableContext {
+        let content = ClozeContextContent(sentence: "雨で延期した。", blankStart: 2, blankLength: 4,
+            reading: "雨で延期した。", translation: "Postponed due to rain.", audioAssetID: "clip", audioText: "雨で延期した。")
+        let id = try XCTUnwrap(prompt.event.contextId)
+        let shown = ClozeEditableContext(id: id, targetId: "target", revision: 1, editorVersion: 5, published: content)
+        let other = ClozeEditableContext(id: "other", targetId: "target", revision: 1, editorVersion: 7, published: .init())
+        let details = ClozeContextWorkspace(target: .init(id: "target", label: "延期する", sense: "postpone"), contexts: [other, shown])
+        MockURLProtocol.handler = { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, try JSONEncoder().encode(details))
+        }
+        let editor = try ClozeContextEditorSession(store: fixture.store, targetID: "target", root: fixture.root.appending(path: "drafts"))
+        var updated = try await editor.openReview(prompt)
+        XCTAssertEqual(updated, content)
+        updated.cue = "postpone"
+        let saved = ClozeEditableContext(id: id, targetId: "target", revision: 1, editorVersion: 6, draft: updated, published: content)
+        MockURLProtocol.handler = { request in
+            let input = try XCTUnwrap(JSONSerialization.jsonObject(with: requestBody(request)) as? [String: Any])
+            XCTAssertEqual(input["action"] as? String, "save")
+            XCTAssertEqual(input["expectedVersion"] as? Int, 5)
+            XCTAssertEqual(request.url?.lastPathComponent, id)
+            return try Self.response(request, context: saved)
+        }
+        try await editor.saveReview(updated, prompt: prompt)
+        return saved
+    }
+
+    @MainActor
+    private func flushReviewFixture(_ outbox: ClozeOfflineOutbox, saved: ClozeEditableContext, attempt: String) async throws {
+        let published = ClozeEditableContext(id: saved.id, targetId: "target", revision: 2, editorVersion: 7, published: saved.draft)
+        let id = saved.id
+        MockURLProtocol.handler = { request in
+            if request.url?.lastPathComponent == "events" {
+                let body = "{\"outcome\":{\"attemptId\":\"\(attempt)\",\"status\":\"graded\",\"invalidatedReviewIds\":[]}}"
+                return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+            }
+            let input = try XCTUnwrap(JSONSerialization.jsonObject(with: requestBody(request)) as? [String: Any])
+            XCTAssertEqual(input["action"] as? String, "publish")
+            XCTAssertEqual(input["expectedVersion"] as? Int, 6)
+            XCTAssertEqual(request.url?.lastPathComponent, id)
+            return try Self.response(request, context: published)
+        }
+        try await outbox.flush { _ in XCTAssertNil(outbox.nextReviewEdit) }
+    }
+
+    @MainActor
+    func testPendingEditPreservesOpenReviewThenBlocksNewPromptsUntilResolved() async throws {
+        let fixture = try ClozeReviewFixture(client: client())
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        fixture.store.api.setAccessToken("owner")
+        let outbox = fixture.store.clozeStudy.outbox
+        let hidden = try outbox.begin(targetID: "target", cardID: "card")
+        let id = try XCTUnwrap(hidden.event.contextId)
+        let edit = ClozeReviewEdit.Change.context(id: id, version: 7, content: .init(sentence: "雨で延期した。"))
+        XCTAssertThrowsError(try outbox.queueEdit(edit, for: hidden))
+        let prompt = try outbox.reveal(targetID: "target")
+        XCTAssertThrowsError(try outbox.queueEdit(.context(id: "wrong", version: 7, content: .init()), for: prompt))
+        try outbox.queueEdit(edit, for: prompt)
+        XCTAssertEqual(fixture.store.clozeSessionCards([fixture.card]).count, 1)
+        XCTAssertEqual(try outbox.begin(targetID: "target", cardID: "card").event.id, prompt.event.id)
+        try outbox.abandon(targetID: "target")
+        XCTAssertTrue(fixture.store.clozeSessionCards([fixture.card], allowsPreparation: true).isEmpty)
+        let snapshot = ClozeOfflineQueueSnapshot(cards: [fixture.card], outbox: outbox, at: .now)
+        XCTAssertFalse(snapshot.isPrepared(fixture.card))
+        XCTAssertThrowsError(try outbox.begin(targetID: "target", cardID: "card"))
+        try outbox.discardRejectedEdit(XCTUnwrap(outbox.state.edits.first))
+        XCTAssertEqual(outbox.state.edits.count, 1)
+        let attempt = prompt.event.attemptId
+        MockURLProtocol.handler = { request in
+            let event = request.url?.lastPathComponent == "events"
+            let body = "{\"outcome\":{\"attemptId\":\"\(attempt)\",\"status\":\"revealed\",\"invalidatedReviewIds\":[]}}"
+            return (HTTPURLResponse(url: request.url!, statusCode: event ? 200 : 403, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+        }
+        try await outbox.flush { _ in }
+        let rejected = try XCTUnwrap(outbox.state.edits.first)
+        XCTAssertNotNil(rejected.rejection)
+        XCTAssertNil(outbox.nextReviewEdit)
+        try outbox.discardRejectedEdit(rejected)
+        XCTAssertTrue(outbox.state.edits.isEmpty)
+        XCTAssertEqual(outbox.state.progress["lease"]?.cards["card"]?.state, fixture.card.state)
+        XCTAssertEqual(outbox.state.outcomes[attempt]?.status, "revealed")
+    }
+
+    @MainActor
+    func testReopeningSiblingBeforeRatingPreservesBothEditsAndExpectedRevision() async throws {
+        let fixture = try ClozeReviewFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let outbox = fixture.store.clozeStudy.outbox
+        let sibling = StudyCard(id: "reading", noteId: nil, revision: 7, cardType: "recognition",
+            prompt: .object(["cueText": .string("雨")]), answer: .object(["expression": .string("雨")]),
+            state: fixture.card.state, answerAudioSource: nil, createdAt: .now, updatedAt: .now)
+        var snapshot = fixture.lease.snapshot
+        snapshot.cards.append(.init(id: "reading", card: sibling, schedule: .object([:]), contentRevision: 7))
+        try outbox.cache(.init(id: "new", issuedAt: fixture.lease.issuedAt, expiresAt: fixture.lease.expiresAt, snapshot: snapshot))
+        _ = try outbox.begin(targetID: "target", cardID: "reading", practice: true)
+        let prompt = try outbox.reveal(targetID: "target")
+        var first = StudyCardDraft(card: outbox.siblingForEditing(prompt))
+        first.answerMeaning = "Rain"
+        try outbox.queueSiblingEdit(first, for: prompt)
+        var second = StudyCardDraft(card: outbox.siblingForEditing(prompt))
+        second.notes = "Weather"
+        try outbox.queueSiblingEdit(second, for: prompt)
+        let edited = outbox.siblingForEditing(prompt)
+        XCTAssertEqual(edited.revision, 7)
+        XCTAssertEqual(StudyCardDraft(card: edited).answerMeaning, "Rain")
+        XCTAssertEqual(StudyCardDraft(card: edited).notes, "Weather")
+        XCTAssertEqual(outbox.state.edits.count, 1)
+        XCTAssertEqual(outbox.state.prompts["target"]?.card.answer, sibling.answer)
+    }
+
+    @MainActor
     func testAuthoringRecordsExposureWithoutAReviewOrRotationAndSurvivesRelaunch() async throws {
         let fixture = try ClozeReviewFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }

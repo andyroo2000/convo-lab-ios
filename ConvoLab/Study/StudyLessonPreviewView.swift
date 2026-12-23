@@ -6,8 +6,11 @@ struct StudyLessonPreviewView<EndControl: View>: View {
     let card: StudyCard
     @Binding var index: Int
     let startQuiz: () -> Void
+    let editCard: (() -> Void)?
+    let editingChanged: (Bool) -> Void
     @ViewBuilder let endControl: () -> EndControl
     @State private var session = ClozeReviewSession()
+    @State private var playback = StudyLessonPlayback()
     @Environment(\.horizontalSizeClass) private var widthClass
 
     private var preview: StudyCard? {
@@ -20,13 +23,24 @@ struct StudyLessonPreviewView<EndControl: View>: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            HStack {
-                endControl()
-                Spacer()
-                replay
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    endControl()
+                    Spacer(minLength: 0)
+                    controls
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    endControl()
+                    controls.frame(maxWidth: .infinity, alignment: .trailing)
+                }
             }
             VStack(spacing: 16) {
                 header
+                if let audioMessage {
+                    Text(audioMessage)
+                        .font(.callout).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("LessonAudioUnavailable")
+                }
                 GeometryReader { space in
                     ScrollView {
                         lessonContent
@@ -48,7 +62,8 @@ struct StudyLessonPreviewView<EndControl: View>: View {
         .frame(maxWidth: 820, maxHeight: 660)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: card.id) { if card.requiresClozeAttempt { await begin() } }
-        .onDisappear { session.stop(); player.stop() }
+        .onChange(of: card.audioURL) { playback.stop(player: player) }
+        .onDisappear { session.stop(); playback.stop(player: player) }
     }
 
     private var header: some View {
@@ -77,30 +92,63 @@ struct StudyLessonPreviewView<EndControl: View>: View {
             }
             if let error = session.error {
                 Text(error).foregroundStyle(.red)
-            } else if session.audioUnavailable {
-                Text("Audio is not available offline.").font(.callout).foregroundStyle(.secondary)
             }
         }
     }
 
+    private var controls: some View {
+        HStack(spacing: 0) { edit; replay }.fixedSize()
+    }
+
+    @ViewBuilder
+    private var edit: some View {
+        if card.requiresClozeAttempt, ready {
+            ClozeReviewEditButton(session: session, store: store, player: player) { editing in
+                if editing { playback.stop(player: player) }
+                editingChanged(editing)
+            }
+        } else if let editCard {
+            Button {
+                playback.stop(player: player)
+                editCard()
+            } label: {
+                Image(systemName: "pencil").frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityLabel("Edit card")
+            .accessibilityIdentifier("StudyAnswerEditButton")
+        }
+    }
+
+    private var trackID: String? {
+        if card.requiresClozeAttempt { return session.recording?.trackID }
+        return card.audioURL == nil ? nil : StudyLessonPlayback.trackID(for: card)
+    }
+
+    private var audioMessage: String? {
+        guard trackID != nil else { return nil }
+        if player.isBlockedByLongFormAudio { return "Pause Daily Audio to hear this card." }
+        if playback.unavailable || session.audioUnavailable { return "Audio unavailable. Tap the speaker to retry." }
+        return nil
+    }
+
     @ViewBuilder
     private var replay: some View {
-        if let recording = session.recording, recording.surface == .answer {
+        if let trackID {
+            let playing = player.isCurrent(trackID) && player.isPlaying
             Button {
-                Task { await session.play(store: store, player: player) }
+                playback.play(card: card, session: session, store: store, player: player)
             } label: {
-                StudyLessonReplayLabel(playing: player.isCurrent(recording.trackID) && player.isPlaying)
+                StudyLessonReplayLabel(playing: playing)
+                    .opacity(playback.request == nil ? 1 : 0)
+                    .overlay { if playback.request != nil { ProgressView() } }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Play card audio")
+            .accessibilityValue(playing ? "Playing" : "Not playing")
+            .accessibilityHint(audioMessage ?? "Play this card’s recording.")
             .accessibilityIdentifier("StudyLessonAudioButton")
             .keyboardShortcut(.space, modifiers: [])
-            .disabled(player.isBlockedByLongFormAudio || !ready)
-        } else if !card.requiresClozeAttempt, let url = card.audioURL {
-            StudyCardAudioButton(remoteURL: url, trackID: "study-lesson-\(card.id)", label: "Play card audio",
-                                 autoplay: false, store: store, player: player)
-                .keyboardShortcut(.space, modifiers: [])
-                .accessibilityIdentifier("StudyLessonAudioButton")
+            .disabled(player.isBlockedByLongFormAudio || !ready || playback.request != nil)
         }
     }
 
