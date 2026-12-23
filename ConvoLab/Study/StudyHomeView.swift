@@ -14,17 +14,18 @@ struct StudyHomeView: View {
     @State private var visible = false
 
     var body: some View {
+        let counts = store.dashboardCounts
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Study").font(StudyTimePaper.type(36, .largeTitle)).accessibilityAddTraits(.isHeader)
                     ClozeSyncStatusView(store: store)
-                    leaf(review: true)
-                    leaf(review: false)
+                    leaf(review: true, count: counts.failedDue + counts.reviewRemaining)
+                    leaf(review: false, count: counts.newRemaining)
                     NavigationLink("Convert existing cards") { ClozeConversionView(store: store, player: player) }
                         .frame(minHeight: 44)
                     DailyAudioView(store: dailyAudio, player: drillPlayer, capabilities: store.capabilities.dailyAudio)
-                    if store.cards.isEmpty, store.sessionCounts.hasRemainingReviews {
+                    if store.cards.isEmpty, counts.hasRemainingReviews {
                         Button("Load Next Study Batch") { Task { await store.loadNextReviewBatch() } }
                             .disabled(store.syncStatus == .syncing)
                     }
@@ -43,12 +44,12 @@ struct StudyHomeView: View {
                     .presentationDragIndicator(.visible)
             }
             .refreshable {
-                await store.synchronize()
+                await store.synchronize(refreshDashboard: true)
                 _ = await dailyAudio.refresh()
             }
             .task {
                 if let automaticSynchronization { await automaticSynchronization() }
-                else { await store.synchronizeIfNeeded(maxAge: .seconds(60)) }
+                else { await store.synchronizeIfNeeded(maxAge: .seconds(60), refreshDashboard: true) }
             }
         }
     }
@@ -56,11 +57,10 @@ struct StudyHomeView: View {
     private var syncToolbar: AppModeToolbar {
         AppModeToolbar(buttons: [AppModeToolbarAction(id: "StudySyncButton", title: "Sync",
             icon: "arrow.trianglehead.2.clockwise", isEnabled: store.syncStatus != .syncing,
-            isLoading: store.syncStatus == .syncing) { Task { await store.synchronize() } }])
+            isLoading: store.syncStatus == .syncing) { Task { await store.synchronize(refreshDashboard: true) } }])
     }
 
-    private func leaf(review: Bool) -> some View {
-        let count = review ? store.sessionCounts.failedDue + store.sessionCounts.reviewRemaining : store.sessionCounts.newRemaining
+    private func leaf(review: Bool, count: Int) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         return VStack(alignment: .leading, spacing: 10) {
             Text(review ? "Review" : "Learn").font(StudyTimePaper.type(26, .title2)).accessibilityAddTraits(.isHeader)

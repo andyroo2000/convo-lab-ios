@@ -65,6 +65,9 @@ final class StudySyncCoordinator {
         var libraryReconciler = StudyPublishedCardReconciler()
         var catalogReconciler = StudyPublishedCardReconciler()
         let result = try await pullChangesOperation { changes in
+            // Ordinary updates are already persisted. Only removals and restorations
+            // need to change the visible collections before the pull finishes.
+            guard !changes.deletedCardIdentifiers.isEmpty || !changes.restoredCards.isEmpty else { return }
             var published = currentPublishedCards()
             // A frozen lesson ignores ordinary session refreshes, but committed
             // tombstones must still disappear so review staging cannot recreate them.
@@ -147,6 +150,10 @@ final class StudySyncCoordinator {
         publish: (PublishedCards) -> Void
     ) {
         var published = currentPublishedCards()
+        guard !identifiers.isEmpty else {
+            publish(published)
+            return
+        }
         StudyPublishedCardReconciler.prune(
             &published.session,
             matching: identifiers

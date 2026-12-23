@@ -22,6 +22,44 @@ extension StudyStore {
         }
     }
 
+    private func fetchOverview(timeZone: TimeZone) async throws -> StudyOverview {
+        try await api.request(
+            "/api/study/overview",
+            query: [URLQueryItem(name: "time_zone", value: timeZone.identifier)]
+        )
+    }
+
+    // The saved queue can contain cards already reviewed elsewhere. Only the dashboard
+    // uses these temporary totals. The session and offline snapshot stay intact.
+    func startDashboardRefresh() {
+        guard !lessonSessionIsPresented else { return }
+        dashboardRefreshTask = Task { [weak self] in
+            guard !Task.isCancelled,
+                  let refreshed = try? await self?.fetchOverview(timeZone: .autoupdatingCurrent),
+                  let self, !Task.isCancelled,
+                  let pending = try? reviewOutbox.pendingState() else { return }
+            showDashboardCounts(from: refreshed, pending: pending)
+        }
+    }
+
+    private func showDashboardCounts(from refreshed: StudyOverview, pending: PendingReviewState) {
+        guard clozeStudy.outbox.pendingTargetIDs.isEmpty,
+              (try? cardActionOutbox.pendingDeliverableCount()) == 0,
+              (try? cardOutbox.pendingDeleteIdentifiers().isEmpty) == true else { return }
+        syncingDashboardCounts = StudySessionCounts.calculate(
+            cards: [],
+            overview: refreshed.reconcilingPendingReviews(pending, with: overview),
+            retainedFailedCardIDs: pending.retainedFailedCardIDs,
+            resolvedFailedCardIDs: pending.resolvedFailedCardIDs
+        )
+    }
+
+    func clearDashboardRefresh() {
+        dashboardRefreshTask?.cancel()
+        dashboardRefreshTask = nil
+        syncingDashboardCounts = nil
+    }
+
     func refreshOverview(timeZone: TimeZone = .autoupdatingCurrent) async {
         guard let userID = activeUserID else { return }
         let activationGeneration = accountActivationGeneration
@@ -40,10 +78,7 @@ extension StudyStore {
         }
 
         do {
-            let refreshed: StudyOverview = try await api.request(
-                "/api/study/overview",
-                query: [URLQueryItem(name: "time_zone", value: timeZone.identifier)]
-            )
+            let refreshed = try await fetchOverview(timeZone: timeZone)
             guard isCurrentActivation(userID, generation: activationGeneration),
                   overviewRefreshID == refreshID else { return }
             let responseSettings = StudySettingsPolicy.settings(
@@ -57,14 +92,18 @@ extension StudyStore {
             let appliedSettings = canPublishResponseSettings
                 ? responseSettings
                 : studySettings ?? responseSettings
-            let countsAreCurrent = reviewOutboxRevision == scheduledReviewRevision
-            let source = countsAreCurrent
-                ? try reconcileReviewOverview(refreshed, pending: reviewOutbox.pendingState())
-                : overview
+            let pending = reviewOutboxRevision == scheduledReviewRevision ? try reviewOutbox.pendingState() : nil
+            let source = pending.map { reconcileReviewOverview(refreshed, pending: $0) } ?? overview
+            let updatingDashboard = dashboardRefreshTask != nil || syncingDashboardCounts != nil
             if let source {
                 setOverview(StudySettingsPolicy.applying(
                     appliedSettings, to: source, preservingJLPTMasteryFrom: overview
                 ))
+            }
+            // Opening Time also fetches the overview. Keep that newer count visible
+            // until the card feed and the review session have caught up.
+            if updatingDashboard, let pending {
+                showDashboardCounts(from: refreshed, pending: pending)
             }
             if canPublishResponseSettings {
                 studySettings = responseSettings
