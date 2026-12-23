@@ -910,7 +910,7 @@ final class StudyStore {
     func flushCardOutbox() async throws {
         guard let userID = activeUserID else { return }
         defer { reloadFailedStudyChanges() }
-        let activeCardOrder = cards.map { $0.id.lowercased() }
+        let activeCardOrder = cards
         try await cardOutbox.flush(
             onDrainFinished: { [weak self] in
                 guard let self, self.activeUserID == userID else { return }
@@ -918,7 +918,7 @@ final class StudyStore {
                 // the drain while preserving an in-progress session's order.
                 if !lessonSessionIsPresented {
                     loadLocalCards(
-                        preservingNormalizedOrder: activeCardOrder,
+                        preservingOrder: activeCardOrder,
                         userID: userID
                     )
                 }
@@ -1257,18 +1257,23 @@ final class StudyStore {
     }
 
     private func loadLocalCards(
-        preservingNormalizedOrder order: [String],
+        preservingOrder order: [StudyCard],
         userID: Int
     ) {
         studySurfaceRevision += 1
-        var persistedByNormalizedID = Dictionary(
-            ((try? localCardRepository.activeCards(userID: userID)) ?? [])
-                .map { ($0.id.lowercased(), $0) },
+        let persisted = (try? localCardRepository.activeCards(userID: userID)) ?? []
+        let lookup = StudyCardLookup(preferred: persisted, fallback: [])
+        var remaining = Dictionary(
+            persisted.map { ($0.id.lowercased(), $0) },
             uniquingKeysWith: { first, _ in first }
         )
-        let preserved = order.compactMap { persistedByNormalizedID.removeValue(forKey: $0) }
+        let preserved = order.compactMap { displayed -> StudyCard? in
+            guard let match = lookup.card(matching: [displayed.id, displayed.reviewCardID]),
+                  let card = remaining.removeValue(forKey: match.id.lowercased()) else { return nil }
+            return card.forActiveSession(matching: displayed)
+        }
         cards = clozeSessionCards(preserved + StudySessionPolicy.offlineOrderedCards(
-            Array(persistedByNormalizedID.values)
+            Array(remaining.values)
         ))
     }
 

@@ -90,7 +90,10 @@ extension StudyStore {
             cardID: currentCard.id,
             request: projection.request
         )
-        cards = cards.map { $0.id == currentCard.id ? updated : $0 }
+        cards = cards.map { displayed in
+            guard StudyCardIdentity.matches(displayed, currentCard) else { return displayed }
+            return updated.forActiveSession(matching: displayed)
+        }
         libraryCards = libraryCards.map { $0.id == currentCard.id ? updated : $0 }
         allCards = allCards.map { $0.id == currentCard.id ? updated : $0 }
         reconcileLearningItems(upserting: updated)
@@ -114,7 +117,7 @@ extension StudyStore {
         if let record = try context.fetch(descriptor).first {
             context.delete(record)
         }
-        cards.removeAll { $0.id == currentCard.id }
+        cards.removeAll { StudyCardIdentity.matches($0, currentCard) }
         libraryCards.removeAll { $0.id == currentCard.id }
         allCards.removeAll { $0.id == currentCard.id }
         removeFromLearningItems(currentCard)
@@ -243,4 +246,12 @@ extension StudyStore {
     }
 
 
+}
+
+extension StudyCard {
+    /// Keep the currently displayed identity stable across a local/server alias
+    /// change. Switching IDs would reset the revealed side and the review timer.
+    func forActiveSession(matching displayed: StudyCard) -> StudyCard {
+        id == displayed.id ? self : replacingIdentity(id: displayed.id, syncId: reviewCardID)
+    }
 }

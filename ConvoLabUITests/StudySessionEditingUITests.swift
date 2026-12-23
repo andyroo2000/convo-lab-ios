@@ -47,6 +47,8 @@ final class StudySessionEditingUITests: XCTestCase {
         XCTAssertTrue(position.waitForExistence(timeout: 5))
         app.buttons["StudyAnswerEditButton"].tap()
         XCTAssertTrue(app.navigationBars["Edit Card"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Delete Card"].exists)
+        XCTAssertFalse(app.buttons["View or edit learning path"].exists)
         app.buttons["Cancel"].tap()
         XCTAssertTrue(position.waitForExistence(timeout: 5))
         XCTAssertTrue(next.isHittable)

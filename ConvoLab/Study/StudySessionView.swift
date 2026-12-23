@@ -471,7 +471,8 @@ struct StudySessionView: View {
                 player: player,
                 card: card,
                 serverDraft: nil,
-                timeStore: timeStore
+                timeStore: timeStore,
+                contentOnly: lessonPreview || practiceMode
             )
         }
         .outsideDismissibleSheet(item: $cardPendingSetDue) { card in
