@@ -25,8 +25,10 @@ extension StudyStore {
         let responseWasDiscarded: Bool
     }
 
-    func synchronize() async {
-        await performSynchronization(requestingPromptRetryOnOutboxFailure: true, preparesMedia: false)
+    func synchronize(refreshDashboard: Bool = false) async {
+        await performSynchronization(
+            requestingPromptRetryOnOutboxFailure: true, preparesMedia: false, refreshDashboard: refreshDashboard
+        )
     }
 
     /// Explicitly prepare the current study window for use without a connection.
@@ -36,7 +38,8 @@ extension StudyStore {
 
     private func performSynchronization(
         requestingPromptRetryOnOutboxFailure: Bool,
-        preparesMedia: Bool
+        preparesMedia: Bool,
+        refreshDashboard: Bool = false
     ) async {
         guard let userID = activeUserID, syncStatus != .syncing else { return }
         let diagnosticInterval = diagnostics.begin(.synchronization)
@@ -46,6 +49,9 @@ extension StudyStore {
         let activationGeneration = accountActivationGeneration
         syncStatus = .syncing
         defer {
+            if isCurrentActivation(userID, generation: activationGeneration) {
+                clearDashboardRefresh()
+            }
             clearInterruptedSynchronizationStatus(
                 userID: userID,
                 activationGeneration: activationGeneration
@@ -58,6 +64,7 @@ extension StudyStore {
                 userID: userID, activationGeneration: activationGeneration
             )
 
+            if refreshDashboard { startDashboardRefresh() }
             let pullResult = await pullCardChangesForSynchronization(userID: userID)
             if pullResult.responseWasDiscarded {
                 diagnosticOutcome = .discarded
@@ -283,7 +290,7 @@ extension StudyStore {
         loadLibraryCards(userID: userID)
     }
 
-    func synchronizeIfNeeded(maxAge: Duration) async {
+    func synchronizeIfNeeded(maxAge: Duration, refreshDashboard: Bool = false) async {
         guard syncStatus != .syncing else { return }
         if consumedOutboxRetryRevision < outboxRetryRevision {
             // Give a failed mutation outbox one prompt retry. If that attempt
@@ -292,7 +299,9 @@ extension StudyStore {
             // the revision observed here so an interleaved eager failure is not
             // lost while this sync is suspended at a network await.
             consumedOutboxRetryRevision = outboxRetryRevision
-            await performSynchronization(requestingPromptRetryOnOutboxFailure: false, preparesMedia: false)
+            await performSynchronization(
+                requestingPromptRetryOnOutboxFailure: false, preparesMedia: false, refreshDashboard: refreshDashboard
+            )
             return
         }
         let components = maxAge.components
@@ -304,6 +313,6 @@ extension StudyStore {
             activateOfflineDueCards()
             return
         }
-        await synchronize()
+        await synchronize(refreshDashboard: refreshDashboard)
     }
 }

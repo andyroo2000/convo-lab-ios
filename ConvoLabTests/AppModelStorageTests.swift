@@ -293,6 +293,7 @@ final class AppModelStorageTests: XCTestCase {
         }
         await fulfillment(of: [waiting], timeout: 2)
         XCTAssertFalse(paths.values.contains("/api/sync/feed"))
+        XCTAssertFalse(paths.values.contains("/api/study/overview"))
         capability.succeed(with: Self.response(
             url: URL(string: "https://example.com/api/study/capabilities")!,
             data: try JSONEncoder().encode(StudyCapabilities.fallback)
@@ -305,6 +306,7 @@ final class AppModelStorageTests: XCTestCase {
         XCTAssertEqual(paths.values.filter { $0 == "/api/study/capabilities" }.count, 1)
         XCTAssertEqual(paths.values.filter { $0 == "/api/daily-audio-practice" }.count, 1)
         XCTAssertTrue(paths.values.contains("/api/sync/feed"))
+        XCTAssertTrue(paths.values.contains("/api/study/overview"))
         Self.retainedObservableStores.append(model)
     }
 

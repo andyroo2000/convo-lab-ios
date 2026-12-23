@@ -101,7 +101,10 @@ final class StudyStore {
     @ObservationIgnored var sessionFailureWasPresentByEventID: [String: Bool] = [:]
     @ObservationIgnored var overviewSnapshot: LocalStudyOverviewSnapshot?
     @ObservationIgnored var overviewSnapshotSaveTask: Task<Void, Never>?
-    @ObservationIgnored var studySurfaceRevision = 0
+    @ObservationIgnored var studySurfaceRevision = 0 {
+        didSet { clearDashboardRefresh() }
+    }
+    @ObservationIgnored var dashboardRefreshTask: Task<Void, Never>?
     // Session freshness suppresses redundant UI refreshes. A failed mutation
     // outbox receives one prompt retry before returning to that throttle; the
     // read-only refresh domains use the ordinary max-age cadence.
@@ -145,8 +148,12 @@ final class StudyStore {
     var isLoadingMoreNewCardQueue = false
     var storageWriteErrorMessage: String?
     var failedStudyChanges: [FailedStudyChange] = []
+    var syncingDashboardCounts: StudySessionCounts?
     var overview: StudyOverview? {
-        didSet { reviewQueueCache.invalidate() }
+        didSet {
+            clearDashboardRefresh()
+            reviewQueueCache.invalidate()
+        }
     }
     var offlineReserveMetadata: StudyOfflineReserveMetadata?
     var isRefreshingOverview = false
@@ -194,7 +201,9 @@ final class StudyStore {
         didSet { reviewQueueCache.invalidate() }
     }
     var sessionKind = "reviews"
-    var reviewOutboxRevision = 0
+    var reviewOutboxRevision = 0 {
+        didSet { clearDashboardRefresh() }
+    }
     var manualDraftOutboxRevision = 0
     var pendingOfflineReviewCount: Int {
         _ = reviewOutboxRevision
@@ -611,6 +620,10 @@ final class StudyStore {
             loadedCardCount: cards.count,
             reserveNewCardTarget: reserveNewCardTarget
         )
+    }
+
+    var dashboardCounts: StudySessionCounts {
+        syncingDashboardCounts ?? sessionCounts
     }
 
     var sessionCounts: StudySessionCounts {

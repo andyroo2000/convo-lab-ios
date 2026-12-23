@@ -306,7 +306,9 @@ final class CardMutationOutbox {
         onRevisionConflict: (StudyCard) throws -> Void,
         onAcknowledgedCard: (CardMutationAcknowledgement) throws -> Void
     ) async throws {
-        defer { onDrainFinished() }
+        // The completion reloads the session and library. An empty outbox changed neither.
+        var foundWork = false
+        defer { if foundWork { onDrainFinished() } }
         var quarantinedCount = 0
         while true {
             try ensureActive(userID: userID, generation: generation)
@@ -317,6 +319,7 @@ final class CardMutationOutbox {
                 return
             }
 
+            foundWork = true
             do {
                 guard let submission = try await submit(mutation) else { return }
 
@@ -331,38 +334,48 @@ final class CardMutationOutbox {
                 )
                 context.delete(mutation)
                 try context.save()
-            } catch let APIClientError.rejected(status, _)
-                where mutation.kind == "cardDelete" && status == 404
-            {
-                try ensureActive(userID: userID, generation: generation)
-                context.delete(mutation)
-                try context.save()
-            } catch let conflict as StudyCardRevisionConflictError {
-                try ensureActive(userID: userID, generation: generation)
-                quarantinedCount += try quarantineRevisionConflicts(
-                    for: mutation,
-                    userID: userID,
-                    message: conflict.message
-                )
-                try onRevisionConflict(conflict.currentCard)
-                try context.save()
-            } catch let APIClientError.rejected(status, message)
-                where [400, 404, 409, 410, 422].contains(status)
-            {
-                try ensureActive(userID: userID, generation: generation)
-                mutation.attemptCount += 1
-                mutation.lastAttemptAt = .now
-                mutation.lastError = "HTTP \(status): \(message)"
-                try context.save()
-                quarantinedCount += 1
             } catch {
                 try ensureActive(userID: userID, generation: generation)
-                mutation.attemptCount += 1
-                mutation.lastAttemptAt = .now
-                mutation.lastError = nil
-                try context.save()
-                throw error
+                quarantinedCount += try handleDrainFailure(
+                    error,
+                    for: mutation,
+                    userID: userID,
+                    onRevisionConflict: onRevisionConflict
+                )
             }
+        }
+    }
+
+    private func handleDrainFailure(
+        _ error: any Error,
+        for mutation: PendingMutation,
+        userID: Int,
+        onRevisionConflict: (StudyCard) throws -> Void
+    ) throws -> Int {
+        switch error {
+        case APIClientError.rejected(404, _) where mutation.kind == "cardDelete":
+            context.delete(mutation)
+            try context.save()
+            return 0
+        case let conflict as StudyCardRevisionConflictError:
+            let count = try quarantineRevisionConflicts(
+                for: mutation, userID: userID, message: conflict.message
+            )
+            try onRevisionConflict(conflict.currentCard)
+            try context.save()
+            return count
+        case let APIClientError.rejected(status, message) where [400, 404, 409, 410, 422].contains(status):
+            mutation.attemptCount += 1
+            mutation.lastAttemptAt = .now
+            mutation.lastError = "HTTP \(status): \(message)"
+            try context.save()
+            return 1
+        default:
+            mutation.attemptCount += 1
+            mutation.lastAttemptAt = .now
+            mutation.lastError = nil
+            try context.save()
+            throw error
         }
     }
 
@@ -558,6 +571,14 @@ final class CardMutationOutbox {
         }
     }
 
+    private func localCardRecord(id: String, userID: Int) throws -> LocalCardRecord? {
+        var descriptor = FetchDescriptor<LocalCardRecord>(
+            predicate: #Predicate { $0.userID == userID && $0.id == id }
+        )
+        descriptor.fetchLimit = 1
+        return try context.fetch(descriptor).first
+    }
+
     private func reconcileCreatedCardID(
         from clientID: String,
         to serverID: String,
@@ -565,16 +586,8 @@ final class CardMutationOutbox {
     ) throws {
         guard clientID != serverID else { return }
 
-        var clientDescriptor = FetchDescriptor<LocalCardRecord>(
-            predicate: #Predicate { $0.userID == userID && $0.id == clientID }
-        )
-        clientDescriptor.fetchLimit = 1
-        var serverDescriptor = FetchDescriptor<LocalCardRecord>(
-            predicate: #Predicate { $0.userID == userID && $0.id == serverID }
-        )
-        serverDescriptor.fetchLimit = 1
-        let clientRecord = try context.fetch(clientDescriptor).first
-        let serverRecord = try context.fetch(serverDescriptor).first
+        let clientRecord = try localCardRecord(id: clientID, userID: userID)
+        let serverRecord = try localCardRecord(id: serverID, userID: userID)
         let mutationDescriptor = FetchDescriptor<PendingMutation>(
             predicate: #Predicate {
                 $0.userID == userID
@@ -583,31 +596,9 @@ final class CardMutationOutbox {
         )
         let aliasMutations = try context.fetch(mutationDescriptor)
         if let clientRecord {
-            if let serverRecord, serverRecord !== clientRecord {
-                let clientHasPendingActivity = aliasMutations.contains {
-                    $0.resourceID == clientID && $0.kind != "cardCreate"
-                }
-                let serverHasPendingActivity = aliasMutations.contains {
-                    $0.resourceID == serverID && $0.kind != "cardCreate"
-                }
-                let preferServerRecord = if
-                    clientHasPendingActivity != serverHasPendingActivity
-                {
-                    serverHasPendingActivity
-                } else {
-                    localActivityDate(for: serverRecord) > localActivityDate(for: clientRecord)
-                }
-                if preferServerRecord {
-                    context.delete(clientRecord)
-                } else {
-                    context.delete(serverRecord)
-                    try context.save()
-                    clientRecord.replaceID(with: serverID)
-                }
-                try context.save()
-            } else {
-                clientRecord.replaceID(with: serverID)
-            }
+            try mergeCreatedCard(
+                clientRecord, with: serverRecord, serverID: serverID, aliasMutations: aliasMutations
+            )
         }
 
         for pending in aliasMutations
@@ -618,6 +609,37 @@ final class CardMutationOutbox {
                 pending.resourceID = serverID
             }
         }
+    }
+
+    private func mergeCreatedCard(
+        _ clientRecord: LocalCardRecord,
+        with serverRecord: LocalCardRecord?,
+        serverID: String,
+        aliasMutations: [PendingMutation]
+    ) throws {
+        guard let serverRecord, serverRecord !== clientRecord else {
+            clientRecord.replaceID(with: serverID)
+            return
+        }
+        let clientHasPendingActivity = aliasMutations.contains {
+            $0.resourceID == clientRecord.id && $0.kind != "cardCreate"
+        }
+        let serverHasPendingActivity = aliasMutations.contains {
+            $0.resourceID == serverID && $0.kind != "cardCreate"
+        }
+        let preferServerRecord = if clientHasPendingActivity != serverHasPendingActivity {
+            serverHasPendingActivity
+        } else {
+            localActivityDate(for: serverRecord) > localActivityDate(for: clientRecord)
+        }
+        if preferServerRecord {
+            context.delete(clientRecord)
+        } else {
+            context.delete(serverRecord)
+            try context.save()
+            clientRecord.replaceID(with: serverID)
+        }
+        try context.save()
     }
 
     private func localActivityDate(for record: LocalCardRecord) -> Date {

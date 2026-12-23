@@ -3,6 +3,37 @@ import XCTest
 
 @MainActor
 final class StudySyncCoordinatorTests: XCTestCase {
+    func testCatchUpReadsAndPublishesVisibleCollectionsOnlyOnceForUpdateOnlyPages() async throws {
+        let current = makeCard(id: "current")
+        var snapshotReads = 0
+        var publications: [StudySyncCoordinator.PublishedCards] = []
+        let coordinator = StudySyncCoordinator(
+            activate: { _ in },
+            deactivate: {},
+            pullChanges: { onPageCommitted in
+                for _ in 0..<40 {
+                    onPageCommitted(.init(deletedCardIdentifiers: [], restoredCards: []))
+                }
+                XCTAssertEqual(snapshotReads, 0)
+                XCTAssertTrue(publications.isEmpty)
+                return .completed(deletedCardIdentifiers: [])
+            }
+        )
+
+        let visible = StudySyncCoordinator.PublishedCards(session: [current], library: [current], catalog: [current])
+        _ = try await coordinator.pullChanges(
+            currentPublishedCards: {
+                snapshotReads += 1
+                return visible
+            },
+            publish: { publications.append($0) },
+            reloadAfterCheckpointReset: { XCTFail("A completed pull must not reload the replica") }
+        )
+
+        XCTAssertEqual(snapshotReads, 1)
+        XCTAssertEqual(publications, [visible])
+    }
+
     func testPublishesEachCommittedPageAndPrunesFinalTombstones() async throws {
         let deleted = makeCard(id: "deleted")
         let retained = makeCard(id: "retained")

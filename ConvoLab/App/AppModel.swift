@@ -305,7 +305,7 @@ final class AppModel {
         guard !Task.isCancelled, let account = authenticatedSyncAccount else { return }
         await syncLifecycle.refresh(.studySurface(account)) {
             guard self.authenticatedSyncAccount == account else { return }
-            await self.study.synchronizeIfNeeded(maxAge: .seconds(60))
+            await self.study.synchronizeIfNeeded(maxAge: .seconds(60), refreshDashboard: true)
         }
     }
 
@@ -317,7 +317,7 @@ final class AppModel {
     private func refreshForegroundData() async {
         if case .signedIn = auth.state {
             await importPendingSatoriReaderSessions()
-            async let studySync: Void = study.synchronizeIfNeeded(maxAge: .seconds(300))
+            async let studySync: Void = study.synchronizeIfNeeded(maxAge: .seconds(300), refreshDashboard: true)
             async let draftCreateRetry: Void = retryPendingDraftCreates()
             async let dailyAudioRefresh: Void = dailyAudio.refreshIfNeeded(
                 maxAge: .seconds(60)
@@ -441,7 +441,7 @@ final class AppModel {
         if await study.refreshCapabilities() {
             studyTime.applyStudyActivityCapabilities(study.capabilities.studyActivity)
         }
-        async let studySync: Void = study.synchronize()
+        async let studySync: Void = study.synchronize(refreshDashboard: true)
         async let timeSync: Void = studyTime.synchronize()
         async let weeklyRecap: Void = studyTime.loadWeeklyRecap()
         _ = await (

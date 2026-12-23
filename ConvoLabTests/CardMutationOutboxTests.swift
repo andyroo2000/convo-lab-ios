@@ -57,6 +57,16 @@ final class CardMutationOutboxTests: XCTestCase {
     }
 
     @MainActor
+    func testEmptyFlushSkipsSessionAndLibraryReload() async throws {
+        let container = try Persistence.makeContainer(inMemory: true)
+        let outbox = makeOutbox(container: container)
+        outbox.activate(userID: 7)
+        try await outbox.flush(onDrainFinished: { XCTFail("Nothing changed") }) { _ in
+            XCTFail("No pending cards")
+        }
+    }
+
+    @MainActor
     func testCreateFlushesBeforeDependentUpdateAndRetargetsAliases() async throws {
         let container = try Persistence.makeContainer(inMemory: true)
         let paths = LockedRequestPaths()
@@ -102,8 +112,10 @@ final class CardMutationOutboxTests: XCTestCase {
         review.createdAt = base.addingTimeInterval(2)
         try container.mainContext.save()
 
-        try await outbox.flush { _ in }
+        var reloads = 0
+        try await outbox.flush(onDrainFinished: { reloads += 1 }) { _ in }
 
+        XCTAssertEqual(reloads, 1)
         XCTAssertEqual(paths.values, [
             "POST /api/study/cards",
             "PATCH /api/study/cards/\(serverID)",
@@ -145,12 +157,14 @@ final class CardMutationOutboxTests: XCTestCase {
         )
         try container.mainContext.save()
 
+        var reloads = 0
         do {
-            try await outbox.flush { _ in }
+            try await outbox.flush(onDrainFinished: { reloads += 1 }) { _ in }
             XCTFail("Expected transient failure")
         } catch let error as URLError {
             XCTAssertEqual(error.code, .notConnectedToInternet)
         }
+        XCTAssertEqual(reloads, 1)
         let pending = try XCTUnwrap(cardMutations(in: container, userID: 7).first)
         XCTAssertEqual(pending.attemptCount, 1)
         XCTAssertNotNil(pending.lastAttemptAt)
