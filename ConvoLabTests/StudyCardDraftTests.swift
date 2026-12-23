@@ -205,6 +205,25 @@ final class StudyCardDraftTests: XCTestCase {
     }
 
     @MainActor
+    func testReadCardWithJapaneseOnlyOnTheFrontCanBeEditedWithoutSelectingAVoice() {
+        let prompt = JSONValue.object(["cueText": .string("復習する")])
+        let answer = JSONValue.object(["meaning": .string("to review")])
+        let read = makeCard(cardType: "recognition", prompt: prompt, answer: answer)
+        var draft = StudyCardDraft(card: read)
+        XCTAssertEqual(draft.answerExpression, "復習する")
+        draft.answerMeaning = "to review again"
+        XCTAssertTrue(draft.isValid)
+        let updated = StudyCardEditorProjection.updating(read, with: draft, at: .now)
+        XCTAssertEqual(updated.card.prompt, prompt)
+        XCTAssertNil(updated.card.answer["expression"])
+        XCTAssertNil(updated.card.answer["answerAudioVoiceId"])
+        draft.answerExpression = "復習します"
+        XCTAssertEqual(draft.answer(merging: answer)["expression"]?.stringValue, "復習します")
+        let recall = makeCard(cardType: "production", prompt: prompt, answer: answer)
+        XCTAssertTrue(StudyCardDraft(card: recall).answerExpression.isEmpty)
+    }
+
+    @MainActor
     func testDraftPreservesUnexpectedNonStringKnownFieldsWhenUntouched() {
         let card = makeCard(
             cardType: "recognition",

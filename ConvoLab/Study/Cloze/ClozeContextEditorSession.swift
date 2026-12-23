@@ -72,12 +72,19 @@ final class ClozeContextEditorSession {
         await perform {
             try await prepareExposure()
             try store.clozeStudy.outbox.recordAuthoringExposure(targetID: targetID)
-            if !drafts.contains(where: { $0.context.id == context.id }) {
+            if shouldRefreshLocalCopy(context) {
                 try persist(.init(context: context, content: context.draft ?? context.published ?? .init()))
             }
             selectedID = context.id
             generationStatus = nil
         }
+    }
+
+    // A review may have published a previously saved draft in the background.
+    private func shouldRefreshLocalCopy(_ context: ClozeEditableContext) -> Bool {
+        guard let local = drafts.first(where: { $0.context.id == context.id }) else { return true }
+        return local.pendingChange == nil && local.generation == nil && local.context.editorVersion < context.editorVersion
+            && local.content == (local.context.draft ?? local.context.published)
     }
 
     func add() async {

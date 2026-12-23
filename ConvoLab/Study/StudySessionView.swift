@@ -22,12 +22,21 @@ struct StudySessionView: View {
     @State private var showingAnswer = false
     @State private var clozePresentationID = UUID()
     @State private var gradeFeedback: (card: StudyCard, rating: ReviewRating)?
-    @State private var promptFile: (recording: StudyPromptRecording, file: URL)?
+    private struct AudioRequest: Equatable {
+        let recording: StudyPromptRecording?
+        let retry: Int
+    }
+
+    @State private var promptFile: (recording: StudyPromptRecording, file: URL?)?
+    @State private var promptRetry = 0
+    @State private var answerRetry = 0
     @State private var cardTimer = StudySessionCardTimer(startedAt: .now)
     @State private var submittingReviewCardIDs: Set<String> = []
-    @State private var answerFile: (source: URL, local: URL?)?
+    @State private var answerFile: (recording: StudyPromptRecording, local: URL?)?
     @State private var didAutoplayAnswerForCardID: String?
     @State private var editingCard: StudyCard?
+    @State private var editingRotatingCard = false
+    @State private var loadingReviews = false
     @State private var undoActions: [StudyUndoAction] = []
     @State private var isUndoing = false
     @State private var undoErrorMessage: String?
@@ -156,6 +165,7 @@ struct StudySessionView: View {
                     .padding()
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { StudyWashiBackground() }
         .tint(StudyWashiStyle.ink)
         .overlay {
@@ -170,6 +180,8 @@ struct StudySessionView: View {
     private var activeSessionContent: some View {
         if mode == .lessons, lessonPreview {
             lessonPreviewContent
+        } else if loadingReviews, card == nil, !displayingCompletion {
+            ProgressView("Loading reviews…")
         } else if displayingCompletion, !practiceMode {
             wrapUpContent
         } else if practiceComplete {
@@ -185,6 +197,11 @@ struct StudySessionView: View {
                     .accessibilityIdentifier("StudyPracticeModeBanner")
             }
             let presentation = card.presentation
+            if audioUnavailable {
+                Text("Audio unavailable. Tap the speaker to retry.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("StudyAudioUnavailable")
+            }
             StudyWashiCard(centered: true) {
                 if showingAnswer || selectedGrade != nil {
                     StudySessionAnswer(face: presentation.back, store: store)
@@ -250,7 +267,7 @@ struct StudySessionView: View {
         sessionContent
         .background {
             ShakeDetector(
-                isEnabled: editingCard == nil && !practiceMode
+                isEnabled: !editorPresented && !practiceMode
             ) {
                 Task { await undoLastAction() }
             }
@@ -294,7 +311,7 @@ struct StudySessionView: View {
         } completed: { result, rating in
             gradeFeedback = (card, rating)
             completeClozeReview(result, rating: rating)
-        }
+        } editingChanged: { editingRotatingCard = $0 }
         .id("\(card.id):\(clozePresentationID)")
     }
 
@@ -317,24 +334,29 @@ struct StudySessionView: View {
     @ViewBuilder
     private func answerActions(_ card: StudyCard) -> some View {
         if showingAnswer, store.masteryAnimation == nil {
-            if !practiceMode {
-                if StudyCardDraft.CardType(rawValue: card.cardType) != nil {
-                    Button {
-                        player.stop()
-                        editingCard = card
-                    } label: {
-                        Image(systemName: "pencil").frame(minWidth: 44, minHeight: 44)
-                    }
-                    .accessibilityLabel("Edit card")
-                    .accessibilityIdentifier("StudyAnswerEditButton")
-                    .disabled(selectedGrade != nil || submittingCardActionIDs.contains(card.id))
+            if let edit = editAction(for: card) {
+                Button(action: edit) {
+                    Image(systemName: "pencil").frame(minWidth: 44, minHeight: 44)
                 }
-                if mode == .reviews {
-                    reviewActionsMenu(card: card).disabled(selectedGrade != nil)
-                }
+                .accessibilityLabel("Edit card")
+                .accessibilityIdentifier("StudyAnswerEditButton")
+                .disabled(selectedGrade != nil || submittingCardActionIDs.contains(card.id))
+            }
+            if mode == .reviews, !practiceMode {
+                reviewActionsMenu(card: card).disabled(selectedGrade != nil)
             }
             toolbarReplay(card)
                 .disabled(selectedGrade != nil)
+        }
+    }
+
+    private var editorPresented: Bool { editingCard != nil || editingRotatingCard }
+
+    private func editAction(for card: StudyCard) -> (() -> Void)? {
+        guard !card.requiresClozeAttempt, StudyCardDraft.CardType(rawValue: card.cardType) != nil else { return nil }
+        return {
+            player.stop()
+            editingCard = card
         }
     }
 
@@ -388,6 +410,8 @@ struct StudySessionView: View {
                 await loadLessonBatch()
             } else {
                 store.beginSessionFailureTracking()
+                loadingReviews = store.cards.isEmpty
+                defer { loadingReviews = false }
                 _ = try? await store.refreshSession()
             }
         }
@@ -415,8 +439,8 @@ struct StudySessionView: View {
             reviewHistory.records.removeAll { invalidated.contains($0.id) }
             wrapUpSummary = StudySessionWrapUpSummary.build(from: reviewHistory.records)
         }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
+        .onChange(of: scenePhase == .active && !editorPresented) { _, studying in
+            if studying {
                 startTimeTracking()
                 cardTimer.resume(at: .now)
             } else {
@@ -424,16 +448,11 @@ struct StudySessionView: View {
                 timeStore?.stop(activity: .cardReview, source: .automatic)
             }
         }
-        .task(id: promptRecording) { await loadPromptRecording(promptRecording) }
-        .task(id: card?.presentation.back.audioURL) {
-            answerFile = nil
-            guard card?.requiresClozeAttempt != true, let remoteURL = card?.presentation.back.audioURL else { return }
-            let resolvedURL = await store.playableMediaURL(for: remoteURL)
-            guard !Task.isCancelled else { return }
-            answerFile = (remoteURL, resolvedURL)
-            if let cardID = card?.id {
-                autoplayAnswerAudioIfReady(cardID: cardID)
-            }
+        .task(id: AudioRequest(recording: promptRecording, retry: promptRetry)) {
+            await loadPromptRecording(promptRecording)
+        }
+        .task(id: AudioRequest(recording: answerRecording, retry: answerRetry)) {
+            await loadAnswerRecording(answerRecording)
         }
         .onDisappear {
             gradeFeedback = nil
@@ -445,7 +464,7 @@ struct StudySessionView: View {
             }
         }
         .outsideDismissibleSheet(item: $editingCard, onDismiss: {
-            startTimeTracking()
+            refreshPracticeCard()
         }) { card in
             CardEditorView(
                 store: store,
@@ -519,14 +538,20 @@ struct StudySessionView: View {
     }
 
     private func resetCardTimer() {
-        cardTimer.reset(at: .now, isRunning: scenePhase == .active)
+        cardTimer.reset(at: .now, isRunning: scenePhase == .active && !editorPresented)
+    }
+
+    private func refreshPracticeCard() {
+        guard let current = practiceCards?.first,
+              let edited = try? store.currentLocalCard(for: current) else { return }
+        practiceCards?[0] = edited
     }
 
     @ViewBuilder
     private var lessonPreviewContent: some View {
         if loadingLessons {
             ProgressView("Loading lesson…")
-                .frame(maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let lessonLoadErrorMessage {
             ContentUnavailableView {
                 Label("Lesson unavailable", systemImage: "exclamationmark.triangle.fill")
@@ -549,7 +574,9 @@ struct StudySessionView: View {
             let previewCard = store.cards[lessonPreviewIndex]
             StudyLessonPreviewView(
                 store: store, player: player, card: previewCard, index: $lessonPreviewIndex,
-                startQuiz: { lessonPreview = false }, endControl: { endSessionControl }
+                startQuiz: { lessonPreview = false }, editCard: editAction(for: previewCard),
+                editingChanged: { editingRotatingCard = $0 },
+                endControl: { endSessionControl }
             )
             .id(previewCard.id)
         }
@@ -665,6 +692,16 @@ struct StudySessionView: View {
     }
 
     private func exitPracticeMode() {
+        if let target = practiceCards?.first?.clozeTargetId,
+           store.clozeStudy.outbox.state.prompts[target]?.event.kind == .practice {
+            // A saved edit must not wait on a practice prompt that can no longer be resumed.
+            do { try store.clozeStudy.outbox.abandon(targetID: target) }
+            catch { cardActionErrorMessage = error.localizedDescription; return }
+            Task {
+                do { try await store.flushClozeReviews() }
+                catch { store.markOutboxRetryNeeded(for: error) }
+            }
+        }
         gradeFeedback = nil
         player.stop()
         showingAnswer = false
@@ -693,9 +730,11 @@ struct StudySessionView: View {
 
     private func loadPromptRecording(_ recording: StudyPromptRecording?) async {
         promptFile = nil
-        guard let recording, let file = await store.playableMediaURL(for: recording.url),
-              !Task.isCancelled, recording == promptRecording else { return }
+        guard let recording else { return }
+        let file = await store.playableMediaURL(for: recording.url)
+        guard !Task.isCancelled, recording == promptRecording else { return }
         promptFile = (recording, file)
+        guard let file else { return }
         if Self.shouldAutoplayPromptAudio(cardID: recording.cardID, currentCardID: card?.id,
                                          cardAllowsAutoplay: card?.shouldAutoplayPromptAudio == true,
                                          hasMasteryAnimation: store.masteryAnimation != nil) {
@@ -713,19 +752,21 @@ struct StudySessionView: View {
     private func promptReplay(_ recording: StudyPromptRecording) -> some View {
         StudyPromptReplayButton(player: player, trackID: recording.trackID) {
             guard let promptFile, promptFile.recording == recording else { return }
-            player.play(url: promptFile.file, trackID: recording.trackID)
+            if let file = promptFile.file { player.play(url: file, trackID: recording.trackID) }
+            else { promptRetry += 1 }
         }
         .disabled(promptFile?.recording != recording)
     }
 
     @ViewBuilder
     private func toolbarReplay(_ card: StudyCard) -> some View {
-        if let url = card.presentation.back.audioURL {
+        if let recording = answerRecording {
             StudyAnswerReplayButton(player: player, trackID: "study-answer-\(card.id)",
-                                    unavailable: answerFile?.source == url && answerFile?.local == nil) {
-                playAnswerAudio(cardID: card.id)
+                                    unavailable: audioUnavailable) {
+                if answerAudioLocalURL == nil { answerRetry += 1 }
+                else { playAnswerAudio(cardID: card.id) }
             }
-            .disabled(answerAudioLocalURL == nil)
+            .disabled(answerFile?.recording != recording)
         }
     }
 
@@ -744,6 +785,10 @@ struct StudySessionView: View {
 
     private func reviewActionsMenu(card: StudyCard) -> some View {
         Menu {
+            if let edit = editAction(for: card) {
+                Button("Edit card", systemImage: "pencil", action: edit)
+                Divider()
+            }
             Button {
                 submitCardAction(.suspend, card: card)
             } label: {
@@ -760,11 +805,15 @@ struct StudySessionView: View {
                 Label("Forget", systemImage: "arrow.counterclockwise")
             }
         } label: {
-            if submittingCardActionIDs.contains(card.id) {
-                ProgressView()
-            } else {
-                Image(systemName: "ellipsis.circle").foregroundStyle(StudyWashiStyle.ink)
+            Group {
+                if submittingCardActionIDs.contains(card.id) {
+                    ProgressView()
+                } else {
+                    Image(systemName: "ellipsis.circle").foregroundStyle(StudyWashiStyle.ink)
+                }
             }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(.rect)
         }
         .disabled(
             selectedGrade != nil
@@ -944,8 +993,31 @@ struct StudySessionView: View {
         }
     }
 
+    private var answerRecording: StudyPromptRecording? {
+        guard showsCardHeader, let card, !card.requiresClozeAttempt,
+              let url = card.presentation.back.audioURL, promptRecording?.url != url else { return nil }
+        return StudyPromptRecording(cardID: card.id, url: url)
+    }
+
+    private var audioUnavailable: Bool {
+        if showingAnswer, let answerRecording {
+            return answerFile?.recording == answerRecording && answerFile?.local == nil
+        }
+        guard let promptRecording else { return false }
+        return promptFile?.recording == promptRecording && promptFile?.file == nil
+    }
+
+    private func loadAnswerRecording(_ recording: StudyPromptRecording?) async {
+        answerFile = nil
+        guard let recording else { return }
+        let local = await store.playableMediaURL(for: recording.url)
+        guard !Task.isCancelled, recording == answerRecording else { return }
+        answerFile = (recording, local)
+        autoplayAnswerAudioIfReady(cardID: recording.cardID)
+    }
+
     private var answerAudioLocalURL: URL? {
-        guard let answerFile, answerFile.source == card?.presentation.back.audioURL else { return nil }
+        guard let answerFile, answerFile.recording == answerRecording else { return nil }
         return answerFile.local
     }
 
@@ -956,6 +1028,8 @@ struct StudySessionView: View {
 
     private func autoplayAnswerAudioIfReady(cardID: String) {
         guard
+            !editorPresented,
+            selectedGrade == nil,
             showingAnswer,
             didAutoplayAnswerForCardID != cardID,
             answerAudioLocalURL != nil
@@ -993,7 +1067,7 @@ struct StudySessionView: View {
             submittingReviewCardIDs.isEmpty,
             submittingCardActionIDs.isEmpty,
             store.masteryAnimation == nil,
-            editingCard == nil,
+            !editorPresented,
             let action = undoActions.popLast()
         else {
             return

@@ -13,8 +13,10 @@ extension StudyStore {
             return try clozeStudy.outbox.beginLessonRetry(targetID: target, previous: retry)
         }
         let lease = try await clozeStudy.prepare(targetID: target)
+        try Task.checkCancellation()
         if card.state.queueState == "new", !practice {
             try await clozeStudy.reserveIntroduction(lease: lease, cardID: card.reviewCardID, scope: lesson ? clozeLessonScope : nil)
+            try Task.checkCancellation()
         }
         if lesson && !practice { return try clozeStudy.outbox.beginLesson(targetID: target, cardID: card.reviewCardID) }
         return try clozeStudy.outbox.begin(targetID: target, cardID: card.reviewCardID, practice: practice)
@@ -55,14 +57,19 @@ extension StudyStore {
     }
 
     func flushClozeReviews() async throws {
-        guard !clozeStudy.outbox.pendingTargetIDs.isEmpty else { return }
+        guard !clozeStudy.outbox.syncTargetIDs.isEmpty else { return }
         guard let userID = activeUserID else { throw CancellationError() }
         let generation = accountActivationGeneration
-        let targets = clozeStudy.outbox.pendingTargetIDs
+        let targets = clozeStudy.outbox.syncTargetIDs
+        let edits = clozeStudy.outbox.state.edits
         try await clozeStudy.outbox.flush { outcome in
             try await self.reconcileClozeOutcome(outcome, userID: userID, generation: generation)
         }
         guard isCurrentActivation(userID, generation: generation) else { throw CancellationError() }
+        if edits.contains(where: { !clozeStudy.outbox.state.edits.contains($0) }) {
+            try await pullCardChangesForProgressionRevalidation(userID: userID, activationGeneration: generation)
+            guard isCurrentActivation(userID, generation: generation) else { throw CancellationError() }
+        }
         try clozeStudy.outbox.update { snapshot in
             for target in targets where !clozeStudy.outbox.hasUnfinishedWork(targetID: target) {
                 if let lease = snapshot.leaseIDs[target] { snapshot.progress[lease]?.requiresRefresh = true }
@@ -150,6 +157,7 @@ extension StudyStore {
     private func clozeCardCanEnterSession(_ card: StudyCard, snapshot: ClozeOfflineQueueSnapshot, allowsPreparation: Bool) -> Bool {
         guard let target = card.clozeTargetId else { return false }
         if let prompt = clozeStudy.outbox.state.prompts[target] { return prompt.event.cardId == card.reviewCardID }
+        if clozeStudy.outbox.hasPendingEdit(targetID: target) { return clozeLessonRetries[target]?.cardId == card.reviewCardID }
         // Server-selected cards may prepare a new bundle. Restored local queues must already be ready.
         if allowsPreparation && !clozeStudy.outbox.hasUnfinishedWork(targetID: target) { return true }
         return snapshot.isReady(card)

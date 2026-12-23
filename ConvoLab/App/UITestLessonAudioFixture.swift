@@ -1,6 +1,7 @@
 #if DEBUG
 import SwiftData
 import SwiftUI
+import Synchronization
 
 struct UITestLessonAudioFixture: View {
     @State private var composition = LessonAudioFixtureComposition()
@@ -58,6 +59,9 @@ private final class LessonAudioFixtureComposition {
 }
 
 private nonisolated final class LessonAudioFixtureProtocol: URLProtocol, @unchecked Sendable {
+    private static let recordingPath = "/api/study/media/01hk153x00rw3z4vz2qn1qejvr"
+    private static let recordingRequested = Mutex(false)
+
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
@@ -66,11 +70,37 @@ private nonisolated final class LessonAudioFixtureProtocol: URLProtocol, @unchec
         guard let url = request.url else { return }
         let payload: Data
         let mime: String
+        var status = 200
         switch url.path {
+        case "/api/study/cloze-pilot/fixture-target/contexts":
+            payload = Data("""
+            {"target":{"id":"fixture-target","label":"元気","sense":"well"},
+             "contexts":[{"id":"context","targetId":"fixture-target","revision":1,"editorVersion":1,
+              "published":{"sentence":"犬は元気です。","reading":"犬は元気です。","translation":"The dog is well.",
+                "blank_start":2,"blank_length":2,"audio_asset_id":"01hk153x00rw3z4vz2qn1qejvr","audio_text":"犬は元気です。"}}]}
+            """.utf8)
+            mime = "application/json"
         case "/api/study/lessons/start":
+            if ProcessInfo.processInfo.arguments.contains("-ui-test-hold-lesson-loading") { return }
             payload = Self.lessonResponse
             mime = "application/json"
         case "/audio/first.wav", "/audio/last.wav", "/audio/rotating.wav":
+            payload = Self.silentWave
+            mime = "audio/wav"
+        case "/api/study/media/batch":
+            // Leave the imported clip uncached until the learner asks to hear it.
+            payload = Data()
+            mime = "application/json"
+            status = 404
+        case Self.recordingPath:
+            let retry = Self.recordingRequested.withLock { requested in
+                defer { requested = true }
+                return requested
+            }
+            guard retry else {
+                client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+                return
+            }
             payload = Self.silentWave
             mime = "audio/wav"
         default:
@@ -78,7 +108,7 @@ private nonisolated final class LessonAudioFixtureProtocol: URLProtocol, @unchec
             return
         }
         let response = HTTPURLResponse(
-            url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": mime]
+            url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": mime]
         )!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: payload)
@@ -88,6 +118,7 @@ private nonisolated final class LessonAudioFixtureProtocol: URLProtocol, @unchec
     static var rotatingQuiz: Bool { ProcessInfo.processInfo.arguments.contains("-ui-test-rotating-quiz") }
 
     private static var firstCard: [String: Any] {
+        if ProcessInfo.processInfo.arguments.contains("-ui-test-lesson-retry") { return importedCard }
         var first = card(id: "first", type: "production", audio: "first.wav")
         if rotatingQuiz {
             first["clozeTargetId"] = "fixture-target"
@@ -95,6 +126,20 @@ private nonisolated final class LessonAudioFixtureProtocol: URLProtocol, @unchec
             first["requiredReviewCapability"] = "rotating_cloze_online_v1"
         }
         return first
+    }
+
+    private static var importedCard: [String: Any] {
+        let audio = ["url": recordingPath, "source": "imported", "mediaKind": "audio"]
+        var result = card(id: "first", type: "recognition", audio: nil)
+        result["prompt"] = ["cueAudio": audio]
+        result["answerAudioSource"] = "imported"
+        let answer: [String: Any] = [
+            "heading": "日本語", "meaning": "Imported recording", "audio": audio,
+            "sentences": ["japanese": [:], "english": [:]], "media": [:], "notes": [],
+        ]
+        let front: [String: Any] = ["mode": "media", "media": ["audio": audio], "autoplayAudio": true]
+        result["presentation"] = ["version": 2, "front": front, "answer": answer] as [String: Any]
+        return result
     }
 
     @MainActor

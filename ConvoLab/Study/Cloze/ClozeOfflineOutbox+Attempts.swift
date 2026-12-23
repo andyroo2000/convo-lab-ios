@@ -28,6 +28,7 @@ extension ClozeOfflineOutbox {
             guard existing.event.cardId == cardID, existing.event.kind == kind else { throw ClozeProjectionError.unavailable }
             return existing
         }
+        try checkPendingEdit(targetID: targetID, kind: kind)
         guard let leaseID = state.leaseIDs[targetID] else { throw ClozeProjectionError.unavailable }
         let prepared = try lease(leaseID)
         var progress = try state.progress[leaseID] ?? ClozeLocalProgress(lease: prepared)

@@ -72,6 +72,7 @@ struct StudyCardDraft: Equatable, Sendable {
     var sentenceEnglish: String
     var answerAudioVoiceId: String
     private var unsavedVoiceDefault: String?
+    private var inferredReadExpression: String?
     var concealedImageMeaning: String?
     var answerAudioTextOverride: String
     var imagePlacement: ImagePlacement {
@@ -155,7 +156,12 @@ struct StudyCardDraft: Equatable, Sendable {
         cueText = textContent.cueText
         cueReading = textContent.cueReading
         cueMeaning = textContent.cueMeaning
-        answerExpression = textContent.answerExpression
+        // Older Read cards store the Japanese only on the front. Keep that
+        // fallback display-only until the Japanese itself is changed.
+        if cardType == .recognition, textContent.answerExpression.isEmpty {
+            inferredReadExpression = textContent.cueText.nilIfTrimmedEmpty
+        }
+        answerExpression = inferredReadExpression ?? textContent.answerExpression
         answerReading = textContent.answerReading
         answerMeaning = textContent.answerMeaning
         sentenceJapanese = textContent.sentenceJapanese
@@ -445,7 +451,8 @@ struct StudyCardDraft: Equatable, Sendable {
             "answerAudioTextOverride": answerAudioTextOverride,
         ]
         // A default displayed by the picker isn't a saved voice preference.
-        let previousAnswer = existing.editorText(["expression", "restoredText"])
+        let previousAnswer = existing.editorText(["expression", "restoredText"],
+                                                 fallback: inferredReadExpression ?? "")
         if unsavedVoiceDefault != answerAudioVoiceId || previousAnswer != answerExpression.trimmed {
             fields["answerAudioVoiceId"] = answerAudioVoiceId
         }
@@ -454,7 +461,9 @@ struct StudyCardDraft: Equatable, Sendable {
             fields["restoredText"] = answerExpression
             fields["restoredTextReading"] = answerReading
         case .recognition, .production:
-            fields["expression"] = answerExpression
+            if answerExpression.trimmed != inferredReadExpression {
+                fields["expression"] = answerExpression
+            }
             fields["expressionReading"] = answerReading
             fields["sentenceJp"] = sentenceJapanese
             fields["sentenceEn"] = sentenceEnglish

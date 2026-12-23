@@ -33,17 +33,23 @@ struct StudyQueueCountsView: View {
     let remaining: Int
 
     var body: some View {
-        HStack(spacing: 6) {
-            Label(String(failed), systemImage: "arrow.counterclockwise")
+        HStack(spacing: 4) {
+            count(failed, symbol: "arrow.counterclockwise")
                 .foregroundStyle(Color(red: 0.62, green: 0.25, blue: 0.23))
             Text("·")
-            Label(String(remaining), systemImage: "square.2.layers.3d")
+            count(remaining, symbol: "square.2.layers.3d")
         }
-        .labelStyle(.titleAndIcon)
         .font(StudyWashiStyle.actionFont.weight(.semibold))
         .foregroundStyle(JournalBrandStyle.spine)
         .monospacedDigit()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(failed) failed, \(remaining) remaining")
+    }
+
+    private func count(_ value: Int, symbol: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+            Text(String(value)).lineLimit(1).minimumScaleFactor(0.5)
+        }
     }
 }

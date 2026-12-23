@@ -23,8 +23,8 @@ struct ClozeLocalStorage {
     func load() throws -> ClozeLocalSnapshot {
         guard FileManager.default.fileExists(atPath: file.path) else { return ClozeLocalSnapshot() }
         var snapshot = try StorageCodec.decoder.decode(ClozeLocalSnapshot.self, from: Data(contentsOf: file))
-        // Retry queues are session-only. Keep their exposure receipts, but never block a future due card.
-        snapshot.prompts = snapshot.prompts.filter { $0.value.isLessonRetry != true }
+        // Lesson retries and Toughest Practice are session-only. Keep their receipts and saved edits.
+        snapshot.prompts = snapshot.prompts.filter { $0.value.event.kind != .practice && $0.value.isLessonRetry != true }
         if !snapshot.legacyLeases.isEmpty {
             for (targetID, lease) in snapshot.legacyLeases {
                 try bundles.store(lease)

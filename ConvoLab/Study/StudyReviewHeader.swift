@@ -9,19 +9,33 @@ struct StudyReviewHeader<Navigation: View, Actions: View>: View {
     var body: some View {
         StudyCardProgressView(progress: progress)
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                navigation
+            HStack(spacing: 6) {
+                navigation.fixedSize()
+                queueCounts.fixedSize()
+                Spacer(minLength: 0)
+                controls
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 4) {
+                        navigation.fixedSize()
+                        Spacer(minLength: 0)
+                        controls
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        navigation
+                        controls.frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                }
                 queueCounts
-                Spacer(minLength: 2)
-                actions
-            }.fixedSize(horizontal: false, vertical: true)
-            VStack(spacing: 0) {
-                HStack { navigation; Spacer(); actions }
-                queueCounts.frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(.top, 4)
         .padding(.horizontal, 12)
+    }
+
+    private var controls: some View {
+        HStack(spacing: 0) { actions }.fixedSize()
     }
 }
 
@@ -48,7 +62,7 @@ struct StudyAnswerReplayButton: View {
 
     private var hint: String {
         if player.isBlockedByLongFormAudio { return "Pause Daily Audio before playing a study card." }
-        if unavailable { return "Audio is not available offline." }
+        if unavailable { return "Retry loading the recording." }
         return "Plays downloaded study audio."
     }
 }
