@@ -177,16 +177,7 @@ extension StudyStore {
 
     private func pullCardChangesForSynchronization(userID: Int) async -> PullResult {
         do {
-            let result = try await syncCoordinator.pullChanges(
-                currentPublishedCards: publishedCards,
-                publish: publish,
-                reloadAfterCheckpointReset: {
-                    if !self.lessonSessionIsPresented {
-                        self.loadLocalCards(userID: userID)
-                    }
-                    self.loadLibraryCards(userID: userID)
-                }
-            )
+            let result = try await pullCardChanges(userID: userID)
             switch result {
             case .completed:
                 return PullResult(
@@ -257,11 +248,42 @@ extension StudyStore {
         return .failed
     }
 
-    private func publishedCards() -> StudySyncCoordinator.PublishedCards {
-        StudySyncCoordinator.PublishedCards(
-            session: cards,
-            library: libraryCards,
-            catalog: allCards
+    private func publishedCards(updating identifiers: Set<String>) -> StudySyncCoordinator.PublishedCards {
+        var snapshot = StudySyncCoordinator.PublishedCards(session: cards, library: libraryCards, catalog: allCards)
+        guard !identifiers.isEmpty, let userID = activeUserID,
+              let persisted = try? localCardRepository.libraryCards(userID: userID) else { return snapshot }
+
+        // An edit or review can land locally while later pages are in flight.
+        // Read the merged records once and preserve the visible order and identity.
+        snapshot.library = persisted
+        let changed = persisted.filter { !StudyCardIdentity.identifiers(for: $0).isDisjoint(with: identifiers) }
+        let lookup = StudyCardLookup(preferred: changed, fallback: [])
+        if !lessonSessionIsPresented {
+            snapshot.session = cards.map { displayed in
+                lookup.card(matching: [displayed.id, displayed.reviewCardID])?.forActiveSession(matching: displayed) ?? displayed
+            }
+        }
+        snapshot.catalog = allCards.compactMap { displayed in
+            guard let updated = lookup.card(matching: [displayed.id, displayed.reviewCardID]),
+                  updated.updatedAt >= displayed.updatedAt else { return displayed }
+            return StudyCardCatalogRepository.cards([updated], matching: allCardsQuery).first
+        }
+        return snapshot
+    }
+
+    private func pullCardChanges(userID: Int) async throws -> StudySyncCoordinator.PullResult {
+        let generation = accountActivationGeneration
+        return try await syncCoordinator.pullChanges(
+            currentPublishedCards: publishedCards,
+            publish: { snapshot in
+                guard self.isCurrentActivation(userID, generation: generation) else { return }
+                self.publish(snapshot)
+            },
+            reloadAfterCheckpointReset: {
+                guard self.isCurrentActivation(userID, generation: generation) else { return }
+                if !self.lessonSessionIsPresented { self.loadLocalCards(userID: userID) }
+                self.loadLibraryCards(userID: userID)
+            }
         )
     }
 
@@ -275,14 +297,7 @@ extension StudyStore {
         userID: Int,
         activationGeneration: Int
     ) async throws {
-        let result = try await syncCoordinator.pullChanges(
-            currentPublishedCards: publishedCards,
-            publish: publish,
-            reloadAfterCheckpointReset: {
-                if !self.lessonSessionIsPresented { self.loadLocalCards(userID: userID) }
-                self.loadLibraryCards(userID: userID)
-            }
-        )
+        let result = try await pullCardChanges(userID: userID)
         guard isCurrentActivation(userID, generation: activationGeneration) else {
             throw CancellationError()
         }

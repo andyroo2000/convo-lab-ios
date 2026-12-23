@@ -14,6 +14,73 @@ final class StudyStoreSyncPublicationTests: XCTestCase {
     }
 
     @MainActor
+    func testUpdateOnlyPullRefreshesLibraryAndCatalogWithoutReplacingPresentedLesson() async throws {
+        let container = try Persistence.makeContainer(inMemory: true)
+        let original = makeCard(id: "local", syncId: "server", expression: "同期前")
+        let updated = makeCard(id: original.id, syncId: original.syncId, expression: "同期後")
+        try insertCards([original], into: container)
+        let batch = try StorageCodec.encoder.encode(["cards": [updated]])
+        let script = SyncPublicationResponseScript(responses: [
+            "/api/study/cards": [.success(data: try cardListData([original]))],
+            "/api/study/lessons/start": [.success(data: try sessionResponseData(cards: [original]))],
+            "/api/sync/feed": [.success(data: Self.feedPage(
+                syncID: "server", operation: "update", checkpoint: 1, hasMore: false
+            ))],
+            "/api/study/cards/batch": [.success(data: batch)],
+            "/api/study/known-kanji": [.success(data: Self.knownKanjiData)],
+            "/api/study/offline-reserve": [.failure],
+        ])
+        let store = makeStore(container: container, client: makeClient(script: script))
+        try await store.refreshAllCards()
+        store.beginLessonSessionPresentation()
+        defer { store.endLessonSessionPresentation() }
+        try await store.refreshLessons()
+        XCTAssertEqual(store.libraryCards.map(\.promptText), [original.promptText])
+        XCTAssertEqual(store.allCards.map(\.promptText), [original.promptText])
+
+        await store.synchronize()
+
+        XCTAssertEqual(store.libraryCards.map(\.promptText), [updated.promptText])
+        XCTAssertEqual(store.allCards.map(\.promptText), [updated.promptText])
+        XCTAssertEqual(store.cards.map(\.promptText), [original.promptText])
+        XCTAssertEqual(try container.mainContext.fetch(FetchDescriptor<LocalSyncState>()).first?.cardCheckpoint, 1)
+    }
+
+    @MainActor
+    func testCommittedEditSurvivesLaterPageFailureAndLeavesFilteredCatalogWhenItStopsMatching() async throws {
+        let container = try Persistence.makeContainer(inMemory: true)
+        let original = makeCard(id: "local", syncId: "server", expression: "同期前")
+        let updated = makeCard(id: "server", expression: "同期後")
+        try insertCards([original], into: container)
+        let batch = try StorageCodec.encoder.encode(["cards": [updated]])
+        let script = SyncPublicationResponseScript(responses: [
+            "/api/study/cards": [.success(data: try cardListData([original]))],
+            "/api/sync/feed": [
+                .success(data: Self.feedPage(
+                    syncID: "server", operation: "update", checkpoint: 1, hasMore: true
+                )),
+                .failure,
+            ],
+            "/api/study/cards/batch": [.success(data: batch)],
+            "/api/study/known-kanji": [.success(data: Self.knownKanjiData)],
+            "/api/study/session/start": [.failure],
+            "/api/study/offline-reserve": [.failure],
+        ])
+        let store = makeStore(container: container, client: makeClient(script: script))
+        try await store.refreshAllCards(search: original.promptText)
+        XCTAssertEqual(store.allCards.map(\.id), [original.id])
+        XCTAssertEqual(store.cards.map(\.promptText), [original.promptText])
+
+        await store.synchronize()
+
+        XCTAssertEqual(store.cards.map(\.id), [original.id])
+        XCTAssertEqual(store.cards.map(\.promptText), [updated.promptText])
+        XCTAssertEqual(store.libraryCards.map(\.promptText), [updated.promptText])
+        XCTAssertTrue(store.allCards.isEmpty)
+        XCTAssertEqual(try container.mainContext.fetch(FetchDescriptor<LocalSyncState>()).first?.cardCheckpoint, 1)
+    }
+
+    @MainActor
     func testSynchronizationPrunesTombstoneFromEveryPublishedCardCollection() async throws {
         let container = try Persistence.makeContainer(inMemory: true)
         let deleted = makeCard(

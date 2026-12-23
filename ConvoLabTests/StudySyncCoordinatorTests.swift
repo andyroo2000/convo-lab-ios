@@ -11,8 +11,10 @@ final class StudySyncCoordinatorTests: XCTestCase {
             activate: { _ in },
             deactivate: {},
             pullChanges: { onPageCommitted in
-                for _ in 0..<40 {
-                    onPageCommitted(.init(deletedCardIdentifiers: [], restoredCards: []))
+                for index in 0..<40 {
+                    onPageCommitted(.init(
+                        deletedCardIdentifiers: [], restoredCards: [], updatedCardIdentifiers: [String(index)]
+                    ))
                 }
                 XCTAssertEqual(snapshotReads, 0)
                 XCTAssertTrue(publications.isEmpty)
@@ -22,7 +24,8 @@ final class StudySyncCoordinatorTests: XCTestCase {
 
         let visible = StudySyncCoordinator.PublishedCards(session: [current], library: [current], catalog: [current])
         _ = try await coordinator.pullChanges(
-            currentPublishedCards: {
+            currentPublishedCards: { updated in
+                XCTAssertEqual(updated, Set((0..<40).map(String.init)))
                 snapshotReads += 1
                 return visible
             },
@@ -58,7 +61,7 @@ final class StudySyncCoordinatorTests: XCTestCase {
         )
 
         _ = try await coordinator.pullChanges(
-            currentPublishedCards: { published },
+            currentPublishedCards: { _ in published },
             publish: {
                 published = $0
                 publications.append($0)
@@ -92,7 +95,7 @@ final class StudySyncCoordinatorTests: XCTestCase {
         )
 
         _ = try await coordinator.pullChanges(
-            currentPublishedCards: { published },
+            currentPublishedCards: { _ in published },
             publish: { published = $0 },
             reloadAfterCheckpointReset: {
                 published = .init(
@@ -135,7 +138,7 @@ final class StudySyncCoordinatorTests: XCTestCase {
 
         do {
             _ = try await coordinator.pullChanges(
-                currentPublishedCards: { published },
+                currentPublishedCards: { _ in published },
                 publish: { published = $0 },
                 reloadAfterCheckpointReset: { reloadCount += 1 }
             )
@@ -168,7 +171,7 @@ final class StudySyncCoordinatorTests: XCTestCase {
         )
 
         let result = try await coordinator.pullChanges(
-            currentPublishedCards: { published },
+            currentPublishedCards: { _ in published },
             publish: {
                 published = $0
                 publishCount += 1
@@ -215,7 +218,7 @@ final class StudySyncCoordinatorTests: XCTestCase {
 
         let firstPull = Task {
             try await coordinator.pullChanges(
-                currentPublishedCards: { published },
+                currentPublishedCards: { _ in published },
                 publish: { published = $0 },
                 reloadAfterCheckpointReset: {}
             )
@@ -223,7 +226,7 @@ final class StudySyncCoordinatorTests: XCTestCase {
         await fulfillment(of: [firstPullStarted])
         let secondPull = Task {
             try await coordinator.pullChanges(
-                currentPublishedCards: { published },
+                currentPublishedCards: { _ in published },
                 publish: { published = $0 },
                 reloadAfterCheckpointReset: {}
             )
@@ -264,7 +267,7 @@ final class StudySyncCoordinatorTests: XCTestCase {
         )
         let pull: @MainActor () async throws -> StudySyncCoordinator.PullResult = {
             try await coordinator.pullChanges(
-                currentPublishedCards: { published },
+                currentPublishedCards: { _ in published },
                 publish: { published = $0 },
                 reloadAfterCheckpointReset: {}
             )
