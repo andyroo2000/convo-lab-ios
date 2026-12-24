@@ -11,6 +11,7 @@ final class CardSyncFeedRepository {
 
         let deletedCardIdentifiers: Set<String>
         let restoredCards: [RestoredCard]
+        var updatedCardIdentifiers: Set<String> = []
     }
 
     enum PullResult: Equatable {
@@ -309,7 +310,8 @@ final class CardSyncFeedRepository {
                         deletedCardIdentifiers: deletedCardIdentifiers.subtracting(
                             previouslyDeletedCardIdentifiers
                         ).union(absorbedIdentifiers),
-                        restoredCards: restoredCards.reversed()
+                        restoredCards: restoredCards.reversed(),
+                        updatedCardIdentifiers: Set(commitResult.appliedUpserts.flatMap(\.identifiers))
                     )
                 )
                 checkpoint = page.meta.nextCheckpoint

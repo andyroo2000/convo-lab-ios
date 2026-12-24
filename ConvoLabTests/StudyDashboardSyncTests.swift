@@ -32,6 +32,21 @@ extension StudyStoreTests {
     }
 
     @MainActor
+    func testReplacedDashboardRequestCannotPublishForAnotherAccount() async throws {
+        let sync = try await startDashboardSync(localCount: 7)
+        defer { sync.close() }
+        sync.store.startDashboardRefresh()
+        XCTAssertTrue(sync.refresh.isCancelled)
+        sync.store.activate(userID: 2)
+
+        await sync.answerOverview()
+        await sync.finish()
+
+        XCTAssertNil(sync.store.syncingDashboardCounts)
+        XCTAssertEqual(sync.store.dashboardCounts, sync.store.sessionCounts)
+    }
+
+    @MainActor
     func testDashboardRequestFailureKeepsLocalCountsAndDoesNotFailSync() async throws {
         let sync = try await startDashboardSync(localCount: 7)
         defer { sync.close() }

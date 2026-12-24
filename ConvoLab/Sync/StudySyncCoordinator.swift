@@ -54,7 +54,7 @@ final class StudySyncCoordinator {
     }
 
     func pullChanges(
-        currentPublishedCards: @escaping () -> PublishedCards,
+        currentPublishedCards: @escaping (_ updatedIdentifiers: Set<String>) -> PublishedCards,
         publish: @escaping (PublishedCards) -> Void,
         reloadAfterCheckpointReset: () -> Void
     ) async throws -> PullResult {
@@ -64,11 +64,13 @@ final class StudySyncCoordinator {
         var sessionReconciler = StudyPublishedCardReconciler()
         var libraryReconciler = StudyPublishedCardReconciler()
         var catalogReconciler = StudyPublishedCardReconciler()
-        let result = try await pullChangesOperation { changes in
+        var updated = Set<String>()
+        let onPageCommitted: @MainActor (PageChanges) -> Void = { changes in
+            updated.formUnion(changes.updatedCardIdentifiers)
             // Ordinary updates are already persisted. Only removals and restorations
             // need to change the visible collections before the pull finishes.
             guard !changes.deletedCardIdentifiers.isEmpty || !changes.restoredCards.isEmpty else { return }
-            var published = currentPublishedCards()
+            var published = currentPublishedCards([])
             // A frozen lesson ignores ordinary session refreshes, but committed
             // tombstones must still disappear so review staging cannot recreate them.
             sessionReconciler.apply(changes, to: &published.session)
@@ -77,11 +79,19 @@ final class StudySyncCoordinator {
             publish(published)
         }
 
+        let result: PullResult
+        do {
+            result = try await pullChangesOperation(onPageCommitted)
+        } catch {
+            // Earlier pages are durable even when a later page fails.
+            if !updated.isEmpty { publish(currentPublishedCards(updated)) }
+            throw error
+        }
         switch result {
         case let .completed(deletedCardIdentifiers):
             prune(
                 deletedCardIdentifiers,
-                currentPublishedCards: currentPublishedCards,
+                cards: currentPublishedCards(updated),
                 publish: publish
             )
         case let .checkpointReset(deletedCardIdentifiers):
@@ -90,7 +100,7 @@ final class StudySyncCoordinator {
             reloadAfterCheckpointReset()
             prune(
                 deletedCardIdentifiers,
-                currentPublishedCards: currentPublishedCards,
+                cards: currentPublishedCards([]),
                 publish: publish
             )
         case .discardedStaleResponse:
@@ -146,10 +156,10 @@ final class StudySyncCoordinator {
 
     private func prune(
         _ identifiers: Set<String>,
-        currentPublishedCards: () -> PublishedCards,
+        cards: PublishedCards,
         publish: (PublishedCards) -> Void
     ) {
-        var published = currentPublishedCards()
+        var published = cards
         guard !identifiers.isEmpty else {
             publish(published)
             return

@@ -32,11 +32,14 @@ extension StudyStore {
     // The saved queue can contain cards already reviewed elsewhere. Only the dashboard
     // uses these temporary totals. The session and offline snapshot stay intact.
     func startDashboardRefresh() {
-        guard !lessonSessionIsPresented else { return }
+        clearDashboardRefresh()
+        guard let userID = activeUserID, !lessonSessionIsPresented else { return }
+        let generation = accountActivationGeneration
         dashboardRefreshTask = Task { [weak self] in
             guard !Task.isCancelled,
                   let refreshed = try? await self?.fetchOverview(timeZone: .autoupdatingCurrent),
                   let self, !Task.isCancelled,
+                  isCurrentActivation(userID, generation: generation),
                   let pending = try? reviewOutbox.pendingState() else { return }
             showDashboardCounts(from: refreshed, pending: pending)
         }
