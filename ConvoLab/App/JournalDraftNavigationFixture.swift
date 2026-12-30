@@ -11,6 +11,11 @@ nonisolated struct JournalDraftNavigationFixture {
         let prefix = "/api/journal/entries/"
         guard path.hasPrefix(prefix) else { return nil }
         let id = String(path.dropFirst(prefix.count))
+        if id.hasSuffix("/deletion-preview") {
+            let previewID = String(id.prefix(26))
+            let version = (entries[previewID] ?? root)["version"] as? Int ?? 1
+            return ["data": ["version": version, "revision": String(repeating: "a", count: 64), "replyCount": 0, "practiceCount": 0]]
+        }
         guard !id.contains("/"), id.count == 26 else { return nil }
         switch method {
         case "PUT": return save(id: id, body: body, root: root)

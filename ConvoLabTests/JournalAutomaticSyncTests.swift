@@ -257,7 +257,7 @@ final class JournalAutomaticSyncTests: XCTestCase {
         try store.write(preview)
         let pending = LockedDeferredResponse()
         MockURLProtocol.deferredHandler = { _, completion in pending.hold(completion) }
-        let deletion = Task { try await self.store.delete(preview) }
+        let deletion = Task { try await self.store.delete(preview, revision: String(repeating: "a", count: 64)) }
         await pending.waitUntilPending()
         var edited = preview
         edited.body = "New writing"
@@ -268,7 +268,7 @@ final class JournalAutomaticSyncTests: XCTestCase {
         catch let recovery as JournalDeviceRecovery { XCTAssertTrue(recovery.localizedDescription.contains("Deleted online")) }
         XCTAssertTrue(store.entries.isEmpty)
         XCTAssertEqual(try store.storage.load(id: saved.id), edited)
-        do { try await store.delete(preview); XCTFail("Stale row must not erase an edit") }
+        do { try await store.delete(preview, revision: String(repeating: "a", count: 64)); XCTFail("Stale row must not erase an edit") }
         catch APIClientError.rejected(let status, _) { XCTAssertEqual(status, 409) }
     }
 
@@ -276,7 +276,7 @@ final class JournalAutomaticSyncTests: XCTestCase {
         let original = entry(try write("Old local copy"), version: 1)
         try store.write(JournalDraft(entry: original))
         respond(["message": "Not found"], status: 404)
-        try await store.delete(JournalDraft(entry: original))
+        try await store.delete(JournalDraft(entry: original), revision: String(repeating: "a", count: 64))
         XCTAssertNil(try store.storage.load(id: original.id))
     }
 
@@ -296,7 +296,7 @@ final class JournalAutomaticSyncTests: XCTestCase {
         do { try await store.delete(draft); XCTFail("A newly synced version needs confirmation") }
         catch APIClientError.rejected(let status, _) { XCTAssertEqual(status, 409) }
         let synced = try XCTUnwrap(store.entries.first)
-        try await store.delete(JournalDraft(entry: synced))
+        try await store.delete(JournalDraft(entry: synced), revision: String(repeating: "a", count: 64))
         await fulfillment(of: [removed], timeout: 2)
         XCTAssertNil(try store.storage.load(id: draft.id))
         XCTAssertNil(try JournalSyncStorage(drafts: store.storage).load(draft.id).pending)

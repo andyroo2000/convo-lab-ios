@@ -141,14 +141,64 @@ final class JournalCrossDeviceTests: XCTestCase {
         store.accept(original)
         try store.write(JournalDraft(entry: original))
         MockURLProtocol.handler = { _ in throw URLError(.notConnectedToInternet) }
-        do { try await store.delete(JournalDraft(entry: original)); XCTFail("Offline deletion must not succeed") }
+        do { try await store.delete(JournalDraft(entry: original), revision: String(repeating: "a", count: 64)); XCTFail("Offline deletion must not succeed") }
         catch { XCTAssertEqual(store.entries, [original]) }
         XCTAssertNotNil(try store.storage.load(id: original.id))
         // The shared API returns 204 for an owned tombstone, including lost-response retries.
         respond([String: String](), status: 204)
-        try await store.delete(JournalDraft(entry: original))
+        try await store.delete(JournalDraft(entry: original), revision: String(repeating: "a", count: 64))
         XCTAssertTrue(store.entries.isEmpty)
         XCTAssertNil(try store.storage.load(id: original.id))
+    }
+
+    func testConversationPreviewRejectsMissingAndChangedVersions() async throws {
+        let original = entry()
+        let draft = JournalDraft(entry: original)
+        store.accept(original)
+        let data = try JSONSerialization.data(withJSONObject: ["data": ["revision": String(repeating: "c", count: 64), "version": original.version + 1, "replyCount": 0, "practiceCount": 0]])
+        for status in [200, 404] {
+            MockURLProtocol.handler = { request in
+                XCTAssertEqual(request.httpMethod, "GET")
+                return (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, data)
+            }
+            do { _ = try await store.service.deletionPreview(draft); XCTFail("Expected an unavailable preview") }
+            catch APIClientError.rejected(let code, _) { XCTAssertEqual(code, status == 200 ? 409 : 404) }
+        }
+        XCTAssertEqual(store.entries, [original])
+    }
+
+    func testMissingConversationRevisionNeverDeletesRemoteEntry() async throws {
+        let original = entry()
+        store.accept(original)
+        MockURLProtocol.handler = { _ in
+            XCTFail("Missing revision must not send DELETE")
+            throw URLError(.cancelled)
+        }
+        do { try await store.delete(JournalDraft(entry: original)); XCTFail("Expected a preview requirement") }
+        catch APIClientError.rejected(let status, _) { XCTAssertEqual(status, 409) }
+        XCTAssertEqual(store.entries, [original])
+    }
+
+    func testConversationRevisionIsPinnedAcrossRemoteConflict() async throws {
+        let original = entry()
+        let draft = JournalDraft(entry: original)
+        store.accept(original)
+        let token = String(repeating: "b", count: 64)
+        let data = try JSONSerialization.data(withJSONObject: ["data": ["revision": token, "version": 1, "replyCount": 2, "practiceCount": 1]])
+        MockURLProtocol.handler = { request in
+            XCTAssertTrue(request.url!.path.hasSuffix("/deletion-preview"))
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        let preview = try await store.service.deletionPreview(draft)
+        XCTAssertEqual(preview.replyCount, 2)
+        MockURLProtocol.handler = { request in
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: requestBody(request)) as? [String: Any])
+            XCTAssertEqual(body["expectedConversationRevision"] as? String, token)
+            return (HTTPURLResponse(url: request.url!, statusCode: 409, httpVersion: nil, headerFields: nil)!, Data())
+        }
+        do { try await store.delete(draft, revision: preview.revision); XCTFail("Expected conflict") }
+        catch APIClientError.rejected(let status, _) { XCTAssertEqual(status, 409) }
+        XCTAssertEqual(store.entries, [original])
     }
 
     func testOfflinePreviewCannotDeleteNewerRemoteWriting() async throws {

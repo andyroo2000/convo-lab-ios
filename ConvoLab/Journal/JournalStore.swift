@@ -140,7 +140,7 @@ final class JournalStore {
         }
     }
 
-    func delete(_ preview: JournalDraft) async throws {
+    func delete(_ preview: JournalDraft, revision: String? = nil) async throws {
         let id = preview.id
         try beginMutation(id: id)
         defer { endMutation(id: id) }
@@ -150,7 +150,7 @@ final class JournalStore {
         try verifyPreview(preview)
         if preview.expectedVersion > 0 {
             try protectUnsentReplies(id)
-            try await deleteRemote(id: id, version: preview.expectedVersion)
+            try await deleteRemote(id: id, version: preview.expectedVersion, revision: revision)
             entries.removeAll { $0.id == id }
             do {
                 if try storage.load(id: id) != nil { try verifyPreview(preview) }
@@ -168,8 +168,11 @@ final class JournalStore {
         refreshDrafts()
     }
 
-    private func deleteRemote(id: String, version: Int) async throws {
-        do { try await service.delete(id: id, version: version) }
+    private func deleteRemote(id: String, version: Int, revision: String?) async throws {
+        guard let revision else {
+            throw APIClientError.rejected(status: 409, message: "Check the conversation before deleting.")
+        }
+        do { try await service.delete(id: id, version: version, revision: revision) }
         catch APIClientError.rejected(status: 404, message: _) { }
     }
 
