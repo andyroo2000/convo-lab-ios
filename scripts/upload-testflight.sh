@@ -86,6 +86,7 @@ security list-keychains -d user -s \
     "${original_keychains[@]}"
 
 cd "${project_root}"
+node scripts/prepare-japanese-input.mjs
 
 xcodebuild archive \
     -project ConvoLab.xcodeproj \

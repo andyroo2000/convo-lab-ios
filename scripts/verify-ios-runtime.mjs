@@ -1,3 +1,4 @@
+import { verifyJournalAssets } from "./verify-journal-assets.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -37,5 +38,6 @@ export function verifyRuntimeFrameworks(appPath) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (!process.argv[2]) throw new Error("Usage: node scripts/verify-ios-runtime.mjs <app bundle>");
   verifyRuntimeFrameworks(resolve(process.argv[2]));
+  verifyJournalAssets(resolve(process.argv[2]));
   console.log("Embedded framework runtime paths verified.");
 }

@@ -1,3 +1,4 @@
+import { modelHash as hash } from "./verify-journal-assets.mjs";
 import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
@@ -43,7 +44,6 @@ const resources = resolve(
   "TypingEngine/Sources/PlaygroundEngine/Resources",
 );
 const model = resolve(resources, "model.gguf");
-const hash = "501f605d088f5b988791a00ae19ed46985ed7c48144f364b2f3f1f951c9b2083";
 if (!existsSync(model)) {
   const url =
     "https://huggingface.co/Miwa-Keita/zenz-v3-small-gguf/resolve/d48369e21adb9f49903eb7c54be1a1d9723eb805/ggml-model-Q5_K_M.gguf";
