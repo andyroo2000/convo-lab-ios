@@ -8,6 +8,7 @@ struct JournalEntryView: View {
     @State private var renameRevision = 0
     @State private var showingAppearance = false
     @State private var showingKeyboard = false
+    @State private var showingHelp = false
     @State private var showingTutor = false
     @State private var editingFinal = false
     @State private var tutorRevision = 0
@@ -25,6 +26,7 @@ struct JournalEntryView: View {
             .outsideDismissibleSheet(isPresented: $showingAppearance) { JournalAppearance() }
             .sheet(isPresented: $showingKeyboard) { JournalKeyboardSheet() }
             .environment(\.journalTutorRevision, tutorRevision)
+            .sheet(isPresented: $showingHelp) { JournalBetaHelp() }
             .sheet(isPresented: $showingTutor) { JournalTutorSettings(service: store.service, changed: { tutorRevision += 1 }) }
             .environment(\.journalShowEntries, { store.refreshDrafts(); showingEntries = true })
             .sheet(isPresented: $showingEntries) {
@@ -43,6 +45,7 @@ struct JournalEntryView: View {
         let entries = $showingEntries
         let appearance = $showingAppearance
         let keyboard = $showingKeyboard
+        let help = $showingHelp
         let tutor = $showingTutor
         return AppModeToolbar(buttons: [
             AppModeToolbarAction(id: "JournalContents", title: "Contents", icon: "list.bullet", showsTitle: true, isEnabled: !editingFinal) {
@@ -53,7 +56,8 @@ struct JournalEntryView: View {
             AppModeToolbarAction(id: "JournalKeyboard", title: "Keyboard", icon: "keyboard") { keyboard.wrappedValue = true },
             AppModeToolbarAction(id: "JournalTutor", title: "Tutor preferences", icon: "person", loadSubtitle: {
                 try? await store.service.tutorPreferences().summary
-            }) { tutor.wrappedValue = true }
+            }) { tutor.wrappedValue = true },
+            AppModeToolbarAction(id: "JournalHelp", title: "Help & report a problem", icon: "questionmark.circle") { help.wrappedValue = true }
         ], preventsNavigation: editingFinal)
     }
 
