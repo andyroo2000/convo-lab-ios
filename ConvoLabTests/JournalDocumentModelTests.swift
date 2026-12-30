@@ -40,6 +40,20 @@ final class JournalDocumentModelTests: XCTestCase {
         XCTAssertFalse(blocked)
     }
 
+    func testFinalRecoveryIsBoundToTheOriginalRevisionAndRemovedWithTheEntry() throws {
+        let analysis = try XCTUnwrap(entry.analysis)
+        let edit = JournalFinalEdit(analysis: analysis, entry: entry)
+        edit.text = "今朝の散歩"
+        XCTAssertEqual(JournalFinalEdit(analysis: analysis, entry: entry).text, edit.text)
+        entry.analysis?.replyRevision = 8
+        let changed = JournalFinalEdit(analysis: try XCTUnwrap(entry.analysis), entry: entry)
+        XCTAssertTrue(changed.stale)
+        XCTAssertFalse(changed.canSave)
+        XCTAssertEqual(changed.text, edit.text)
+        try entry.store.storage.discardAnswers(id: entry.id)
+        XCTAssertEqual(JournalFinalEdit(analysis: analysis, entry: entry).text, "Edited")
+    }
+
     func testStaleSuggestionUsesTheCurrentAppliedState() async throws {
         let response = try XCTUnwrap(entry.analysis)
         MockURLProtocol.handler = { request in

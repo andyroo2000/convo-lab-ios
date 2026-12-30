@@ -23,7 +23,7 @@ nonisolated struct JournalSuggestionPayload: Encodable, Sendable {
     let suggestionId: String
     let applied: Bool
 }
-nonisolated struct JournalCorrectedPayload: Encodable, Sendable {
+nonisolated struct JournalCorrectedPayload: Codable, Sendable {
     let analysisId: String
     let expectedRevision: Int
     let text: String
