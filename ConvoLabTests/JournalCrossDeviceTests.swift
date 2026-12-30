@@ -105,14 +105,45 @@ final class JournalCrossDeviceTests: XCTestCase {
         store.accept(original)
         try store.write(JournalDraft(entry: original))
         MockURLProtocol.handler = { _ in throw URLError(.notConnectedToInternet) }
-        do { try await store.delete(id: original.id); XCTFail("Offline deletion must not succeed") }
+        do { try await store.delete(JournalDraft(entry: original)); XCTFail("Offline deletion must not succeed") }
         catch { XCTAssertEqual(store.entries, [original]) }
         XCTAssertNotNil(try store.storage.load(id: original.id))
         // The shared API returns 204 for an owned tombstone, including lost-response retries.
         respond([String: String](), status: 204)
-        try await store.delete(id: original.id)
+        try await store.delete(JournalDraft(entry: original))
         XCTAssertTrue(store.entries.isEmpty)
         XCTAssertNil(try store.storage.load(id: original.id))
+    }
+
+    func testOfflinePreviewCannotDeleteNewerRemoteWriting() async throws {
+        var remote = entry()
+        var local = JournalDraft(entry: remote)
+        local.body = "オフラインの文章。"
+        try store.write(local)
+        remote.version += 1
+        remote.body = "新しい文章。"
+        store.accept(remote)
+        MockURLProtocol.handler = { _ in
+            XCTFail("Stale preview must never delete the newer version")
+            throw URLError(.cancelled)
+        }
+        do { try await store.delete(local); XCTFail("Expected conflict") }
+        catch APIClientError.rejected(let status, _) { XCTAssertEqual(status, 409) }
+        XCTAssertEqual(store.entries.first, remote)
+        XCTAssertEqual(try store.storage.load(id: local.id), local)
+    }
+
+    func testDeletingAConversationProtectsAnUnsentReply() async throws {
+        let root = entry()
+        store.accept(root)
+        var reply = JournalDraft.new()
+        reply.rootEntryId = root.id
+        reply.body = "残したい文章。"
+        try store.write(reply)
+        do { try await store.delete(JournalDraft(entry: root)); XCTFail("Expected conflict") }
+        catch APIClientError.rejected(let status, _) { XCTAssertEqual(status, 409) }
+        XCTAssertEqual(try store.storage.load(id: reply.id), reply)
+        XCTAssertEqual(store.entries.first, root)
     }
 
     private func entry() -> JournalEntry {

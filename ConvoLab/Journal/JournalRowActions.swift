@@ -11,7 +11,7 @@ struct JournalRowActions: View {
     var body: some View {
         JournalOptionsMenu {
             JournalOptionButton(title: "Rename", icon: "pencil") { renaming = snapshot() }
-            JournalOptionButton(title: "Delete", icon: "trash", destructive: true) { deleting = snapshot() }
+            JournalOptionButton(title: "Delete", icon: "trash", destructive: true) { deleting = row }
         }
         .disabled(store.busyEntryIDs.contains(row.id))
         .accessibilityLabel("Actions for \(row.title ?? "Untitled entry")")

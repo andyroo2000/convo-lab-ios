@@ -32,7 +32,7 @@ final class JournalCleanupTests: XCTestCase {
         let answers = try JournalAnswerStorage(directory: store.storage.directory, entryID: draft.id.uppercased(),
                                                analysisID: "01arz3ndektsv4rrffq69g5fav")
         try answers.save(JournalAnswerDraft(answer: "private"))
-        try await store.delete(id: draft.id)
+        try await store.delete(draft)
         XCTAssertNil(try store.storage.load(id: draft.id))
         XCTAssertFalse(FileManager.default.fileExists(atPath: answers.url.path))
         XCTAssertTrue(store.drafts.isEmpty)

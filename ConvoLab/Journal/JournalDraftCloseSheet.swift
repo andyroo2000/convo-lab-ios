@@ -8,6 +8,7 @@ struct JournalDraftCloseSheet: View {
     @State private var busy = false
     @State private var error: String?
     @State private var visible = true
+    @State private var deleting: JournalDraft?
 
     var body: some View {
         JournalDialogSheet {
@@ -17,11 +18,17 @@ struct JournalDraftCloseSheet: View {
             }
             Text("Your writing is saved automatically. You can come back and finish it later.")
                 .font(.custom("CrimsonPro-Regular", size: 20, relativeTo: .body)).multilineTextAlignment(.leading)
-            Button("Keep draft & close") { perform(delete: false) }.buttonStyle(JournalDraftButtonStyle())
-            Button("Delete draft", role: .destructive) { perform(delete: true) }.buttonStyle(JournalDraftButtonStyle(sage: false, destructive: true))
+            Button("Keep draft & close") { keepDraft() }.buttonStyle(JournalDraftButtonStyle())
+            Button("Delete draft", role: .destructive) { deleting = model.draft }.buttonStyle(JournalDraftButtonStyle(sage: false, destructive: true))
             if busy { ProgressView() }
             if let error { Text(error).foregroundStyle(.red).font(.footnote) }
         }.disabled(busy).interactiveDismissDisabled(busy)
+            .sheet(item: $deleting) { preview in
+                JournalDeleteSheet(entry: preview, store: model.store) {
+                    dismiss()
+                    closeEntry()
+                }
+            }
             .onAppear { visible = true }
             .onDisappear { visible = false }
             .task {
@@ -30,25 +37,19 @@ struct JournalDraftCloseSheet: View {
             }
     }
 
-    private func perform(delete: Bool) {
+    private func keepDraft() {
         guard !busy else { return }
         busy = true
         error = nil
         Task { @MainActor in
             defer { busy = false }
-            do {
-                if delete { try await model.store.delete(id: model.id) }
-                else {
-                    guard await model.save(submit: false) || model.canKeepOffline else {
-                        error = "Your writing remains on this device. " + (model.errorMessage ?? "The draft could not be saved online. Try again.")
-                        return
-                    }
-                }
-                guard visible else { return }
-                dismiss()
-                closeEntry()
-            } catch is CancellationError { }
-            catch { self.error = error.localizedDescription }
+            guard await model.save(submit: false) || model.canKeepOffline else {
+                error = "Your writing remains on this device. " + (model.errorMessage ?? "The draft could not be saved online. Try again.")
+                return
+            }
+            guard visible else { return }
+            dismiss()
+            closeEntry()
         }
     }
 }

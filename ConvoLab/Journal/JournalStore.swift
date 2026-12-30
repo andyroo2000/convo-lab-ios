@@ -113,15 +113,41 @@ final class JournalStore {
 
     func endMutation(id: String) { busyEntryIDs.remove(id) }
 
-    func delete(id: String) async throws {
+    private func verifyPreview(_ preview: JournalDraft) throws {
+        let local = try storage.load(id: preview.id)
+        let remote = entries.first { $0.id == preview.id }
+        let current = local ?? remote.map { JournalDraft(entry: $0) }
+        guard current?.body == preview.body, current?.title == preview.title,
+              current?.entryDate == preview.entryDate, current?.expectedVersion == preview.expectedVersion,
+              remote == nil || remote?.version == preview.expectedVersion else {
+            throw APIClientError.rejected(status: 409, message: "This entry changed. Review the latest writing before deleting.")
+        }
+    }
+
+    private func protectUnsentReplies(_ id: String) throws {
+        let listing = try storage.list()
+        guard listing.unreadableCount == 0 else {
+            throw APIClientError.rejected(status: 409, message: "Recover unreadable drafts before deleting this conversation.")
+        }
+        if listing.drafts.contains(where: { $0.rootEntryId == id && !$0.body.isEmpty }) {
+            throw APIClientError.rejected(status: 409, message: "Save or copy your unsent replies before deleting this entry.")
+        }
+    }
+
+    func delete(_ preview: JournalDraft) async throws {
+        let id = preview.id
         try beginMutation(id: id)
         defer { endMutation(id: id) }
         try await synchronization.settlePending(id)
         if let receipt = synchronization.receipts[id] { accept(receipt.entry) }
-        if let entry = entries.first(where: { $0.id == id }) {
-            try await deleteRemote(id: id, version: entry.version)
-        } else if let draft = try storage.load(id: id), draft.expectedVersion > 0 {
-            try await deleteRemote(id: id, version: draft.expectedVersion)
+        refreshDrafts()
+        try verifyPreview(preview)
+        try protectUnsentReplies(id)
+        if preview.expectedVersion > 0 {
+            try await deleteRemote(id: id, version: preview.expectedVersion)
+            // Writing may change while waiting for the server. Preserve it for recovery.
+            if try storage.load(id: id) != nil { try verifyPreview(preview) }
+            try protectUnsentReplies(id)
         }
         entries.removeAll { $0.id == id }
         do {
