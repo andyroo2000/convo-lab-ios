@@ -86,6 +86,18 @@ final class JournalDraftSync {
         }
     }
 
+    func discardConflict(_ draft: JournalDraft) throws {
+        let id = draft.id
+        try service.checkSession()
+        let checkpoint = try checkpoints.load(id)
+        guard running[id] == nil, checkpoint.pending == nil || checkpoint.rejection != nil,
+              try drafts.load(id: id) == draft else {
+            throw APIClientError.rejected(status: 409, message: "The device copy changed or is still syncing. Review it again.")
+        }
+        try drafts.discard(draft)
+        try clear(id)
+    }
+
     func clear(_ id: String) throws {
         try checkpoints.remove(id)
         blocked.removeValue(forKey: id)

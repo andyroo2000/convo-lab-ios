@@ -79,6 +79,23 @@ final class JournalCrossDeviceTests: XCTestCase {
         XCTAssertNotEqual(try model.copyAsNew(), original.id)
     }
 
+    func testChoosingOnlinePreservesAnIndependentCopyAndRejectsAStalePreview() async throws {
+        let original = entry()
+        let local = JournalDraft(entry: original)
+        try store.write(local)
+        let model = JournalEntryModel(id: original.id, store: store)
+        await model.load()
+        model.hasConflict = true
+        model.change { $0.body = "新しい文章" }
+        XCTAssertThrowsError(try model.useOnline(original, replacing: local, keepCopy: false))
+        let updated = try XCTUnwrap(model.draft)
+        try model.useOnline(original, replacing: updated, keepCopy: true)
+        XCTAssertNil(try store.storage.load(id: original.id))
+        XCTAssertEqual(store.drafts.first?.body, updated.body)
+        XCTAssertEqual(model.draft?.body, original.body)
+        XCTAssertFalse(model.hasConflict)
+    }
+
     private func verifyRecovery(status: Int) async throws {
         let original = entry()
         var local = JournalDraft(entry: original)

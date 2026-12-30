@@ -70,6 +70,7 @@ private struct JournalEntryScreen: View {
     let isNew: Bool
     @AppStorage(JournalTypography.fontKey) private var journalFont = JournalTypography.defaultFont
     @AppStorage(JournalTypography.sizeKey) private var journalSize = 20.0
+    @State private var comparing: JournalDraft?
     @State private var copiedID: String?
     @State private var keyboardDock = JournalKeyboardDock()
     @State private var closingDraft = false
@@ -96,6 +97,10 @@ private struct JournalEntryScreen: View {
                     Text(message).font(.footnote).foregroundStyle(.red)
                 }
                 if model.hasConflict {
+                    Button("Review latest version") { comparing = model.draft }
+                        .sheet(item: $comparing) { preview in
+                            JournalConflictSheet(model: model, preview: preview)
+                        }
                     Button("Save as a new entry") {
                         do { copiedID = try model.copyAsNew() }
                         catch { model.errorMessage = "Could not preserve a separate copy. Keep this entry open." }

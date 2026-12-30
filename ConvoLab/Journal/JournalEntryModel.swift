@@ -214,6 +214,29 @@ final class JournalEntryModel {
         return false
     }
 
+    func useOnline(_ entry: JournalEntry, replacing preview: JournalDraft, keepCopy: Bool) throws {
+        guard hasConflict, !isBusy, entry.id == id, preview == draft else {
+            throw APIClientError.rejected(status: 409, message: "Review both versions again before choosing.")
+        }
+        try store.beginMutation(id: id)
+        defer { store.endMutation(id: id) }
+        if keepCopy {
+            let copyID = try copyAsNew()
+            guard let saved = try store.storage.load(id: copyID), saved.body == preview.body,
+                  saved.title == preview.title else { throw APIClientError.invalidResponse }
+        }
+        try store.synchronization.discardConflict(preview)
+        store.accept(entry)
+        store.refreshDrafts()
+        draft = JournalDraft(entry: entry)
+        analysis = nil
+        hasUnsavedChanges = false
+        isSavedOnDevice = false
+        isEditing = false
+        hasConflict = false
+        errorMessage = nil
+    }
+
     func copyAsNew() throws -> String {
         guard let draft else { throw APIClientError.invalidResponse }
         var copy = JournalDraft.new()
