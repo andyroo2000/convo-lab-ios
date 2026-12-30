@@ -14,6 +14,10 @@ struct JournalEntryForm: View {
             JournalPaper(draft: model.draft, writing: true) {
                 JournalWritingField(text: writingBinding(), label: "Journal entry", requestChoice: model.draft != nil)
             }
+            if let draft = model.draft, draft.expectedVersion == 0, draft.body.isEmpty {
+                Text("Drafts sync automatically. Submit sends writing for AI feedback. See Help in the Journal menu.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             JournalDraftSyncStatus(status: model.syncStatus)
             if exceedsLimit {
                 Text("Keep the entry within 20,000 characters. Your full text is saved on this device.")
