@@ -115,6 +115,22 @@ final class JournalCrossDeviceTests: XCTestCase {
         XCTAssertNil(try store.storage.load(id: original.id))
     }
 
+    func testConversationPreviewRejectsMissingAndChangedVersions() async throws {
+        let original = entry()
+        let draft = JournalDraft(entry: original)
+        store.accept(original)
+        let data = try JSONSerialization.data(withJSONObject: ["data": ["revision": String(repeating: "c", count: 64), "version": original.version + 1, "replyCount": 0, "practiceCount": 0]])
+        for status in [200, 404] {
+            MockURLProtocol.handler = { request in
+                XCTAssertEqual(request.httpMethod, "GET")
+                return (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, data)
+            }
+            do { _ = try await store.service.deletionPreview(draft); XCTFail("Expected an unavailable preview") }
+            catch APIClientError.rejected(let code, _) { XCTAssertEqual(code, status == 200 ? 409 : 404) }
+        }
+        XCTAssertEqual(store.entries, [original])
+    }
+
     func testMissingConversationRevisionNeverDeletesRemoteEntry() async throws {
         let original = entry()
         store.accept(original)

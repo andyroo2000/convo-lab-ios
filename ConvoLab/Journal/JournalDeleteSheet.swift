@@ -61,9 +61,11 @@ struct JournalDeleteSheet: View {
         } catch {
             if Task.isCancelled || error is CancellationError { return }
             if (error as? URLError)?.code == .cancelled { return }
-            if case APIClientError.rejected(status: 409, message: _) = error {
+            if case APIClientError.rejected(let status, _) = error, [404, 409].contains(status) {
                 await store.loadMore(refresh: true)
-                store.errorMessage = "The entry changed. Review the latest writing in Contents before deleting."
+                store.errorMessage = status == 404
+                    ? "Entry unavailable online. Check Contents for any writing saved on this device."
+                    : "The entry changed. Review the latest writing in Contents before deleting."
                 dismiss()
                 return
             }
