@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum JournalBetaSupport {
-    static let address = "support@convolab.app"
+    static let address = "support@convo-lab.com"
 
     static func report(build: String) -> URL? {
         var link = URLComponents()
