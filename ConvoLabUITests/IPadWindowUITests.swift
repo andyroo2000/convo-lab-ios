@@ -26,8 +26,54 @@ final class IPadWindowUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-test-fixture", "mode-navigation", "-AppleInterfaceStyle", "Light"]
         app.launch()
-        let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["View queue"].waitForExistence(timeout: 10))
+        narrowWindow(app)
+        exerciseScreens(app, layout: "Narrow")
+        maximizeWindow(app)
+    }
+
+    func testRotatingCardRatingsStayCenteredWhenResizing() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Requires iPad")
+        let device = XCUIDevice.shared
+        let previous = device.orientation
+        defer { device.orientation = previous.isValidInterfaceOrientation ? previous : .portrait }
+        device.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-test-fixture", "offline-review", "-ui-test-lesson-audio", "-ui-test-rotating-quiz"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Next"].waitForExistence(timeout: 8))
+        maximizeWindow(app)
+        for _ in 1...3 { app.buttons["Next"].tap() }
+        app.buttons["Start quiz"].tap()
+        app.buttons["Reveal answer"].tap()
+        XCTAssertTrue(app.buttons["Review actions"].exists)
+        let window = app.windows.firstMatch
+        let portrait = window.frame
+        let landscape = CGRect(x: 0, y: 0, width: portrait.height, height: portrait.width)
+        assertRatingsCentered(app, layout: "Portrait")
+        device.orientation = .landscapeLeft
+        XCTAssertTrue(window.wait(for: \.frame, toEqual: landscape, timeout: 5))
+        assertRatingsCentered(app, layout: "Landscape")
+        device.orientation = .portrait
+        XCTAssertTrue(window.wait(for: \.frame, toEqual: portrait, timeout: 5))
+        narrowWindow(app)
+        defer { maximizeWindow(app) }
+        assertRatingsCentered(app, layout: "Narrow")
+    }
+
+    private func assertRatingsCentered(_ app: XCUIApplication, layout: String) {
+        let buttons = ["Again", "Hard", "Good", "Easy"].map { app.buttons[$0] }
+        let row = buttons.reduce(CGRect.null) { $0.union($1.frame) }
+        capture("Ratings", layout)
+        XCTAssertEqual(row.midX, app.windows.firstMatch.frame.midX, accuracy: 2, layout)
+        for button in buttons {
+            XCTAssertTrue(button.isHittable)
+            XCTAssertEqual(button.frame.midY, row.midY, accuracy: 2, layout)
+        }
+    }
+
+    private func narrowWindow(_ app: XCUIApplication) {
+        let window = app.windows.firstMatch
         if window.frame.width > 500 {
             let handle = window.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.99))
             let destination = window.coordinate(withNormalizedOffset: CGVector(dx: 0.42, dy: 0.75))
@@ -37,8 +83,6 @@ final class IPadWindowUITests: XCTestCase {
             predicate: NSPredicate { _, _ in window.frame.width <= 500 }, object: nil
         )
         XCTAssertEqual(XCTWaiter.wait(for: [narrow], timeout: 5), .completed)
-        exerciseScreens(app, layout: "Narrow")
-        maximizeWindow(app)
     }
 
     func testLandscapeJournalMenusDismissKeyboardAndKeepDraft() throws {

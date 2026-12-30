@@ -91,7 +91,26 @@ struct StudyRevealButtonStyle: ButtonStyle {
     }
 }
 
-struct StudyWashiGradeButtonStyle: ButtonStyle {
+struct StudyGradeButtons: View {
+    let selected: ReviewRating?
+    let onGrade: (ReviewRating) -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let largeText = dynamicTypeSize.isAccessibilitySize
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: largeText ? 2 : 4)
+        LazyVGrid(columns: columns, spacing: 8) {
+            ForEach(ReviewRating.allCases, id: \.rawValue) { rating in
+                Button(rating.rawValue.capitalized) { onGrade(rating) }
+                    .buttonStyle(StudyWashiGradeButtonStyle(rating: rating, selected: selected == rating))
+                    .accessibilityAddTraits(selected == rating ? .isSelected : [])
+            }
+        }
+        .frame(maxWidth: largeText ? 480 : 316)
+    }
+}
+
+private struct StudyWashiGradeButtonStyle: ButtonStyle {
     let rating: ReviewRating
 
     private var colors: (fill: Color, selected: Color) {

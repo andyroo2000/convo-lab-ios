@@ -70,7 +70,9 @@ struct ClozeStudyReviewView<Navigation: View>: View {
                     promptFace(prompt.card.presentation.front)
                 }
             }
-            if session.revealed { grades } else {
+            if session.revealed {
+                StudyGradeButtons(selected: session.confirmedRating, onGrade: grade)
+            } else {
                 Button("Reveal answer") { reveal() }.buttonStyle(StudyRevealButtonStyle())
             }
         } else if session.completed {
@@ -116,16 +118,6 @@ struct ClozeStudyReviewView<Navigation: View>: View {
         Task {
             guard recording == session.recording else { return }
             await session.play(store: store, player: player)
-        }
-    }
-
-    private var grades: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 72))], spacing: 8) {
-            ForEach(ReviewRating.allCases, id: \.rawValue) { rating in
-                Button(rating.rawValue.capitalized) { grade(rating) }
-                    .buttonStyle(StudyWashiGradeButtonStyle(rating: rating, selected: session.confirmedRating == rating))
-                    .accessibilityAddTraits(session.confirmedRating == rating ? .isSelected : [])
-            }
         }
     }
 
