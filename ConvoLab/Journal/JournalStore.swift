@@ -142,14 +142,18 @@ final class JournalStore {
         if let receipt = synchronization.receipts[id] { accept(receipt.entry) }
         refreshDrafts()
         try verifyPreview(preview)
-        try protectUnsentReplies(id)
         if preview.expectedVersion > 0 {
-            try await deleteRemote(id: id, version: preview.expectedVersion)
-            // Writing may change while waiting for the server. Preserve it for recovery.
-            if try storage.load(id: id) != nil { try verifyPreview(preview) }
             try protectUnsentReplies(id)
+            try await deleteRemote(id: id, version: preview.expectedVersion)
+            entries.removeAll { $0.id == id }
+            do {
+                if try storage.load(id: id) != nil { try verifyPreview(preview) }
+                try protectUnsentReplies(id)
+            } catch {
+                refreshDrafts()
+                throw APIClientError.rejected(status: 409, message: "Deleted online. Device drafts were kept. Copy your writing before clearing this device.")
+            }
         }
-        entries.removeAll { $0.id == id }
         do {
             try discardDeviceCopies(id: id)
         } catch {

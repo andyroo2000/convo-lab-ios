@@ -250,6 +250,28 @@ final class JournalAutomaticSyncTests: XCTestCase {
         XCTAssertEqual(try store.storage.load(id: second.id) == nil, delete)
     }
 
+    func testDeviceEditDuringDeleteSurvivesAndRemoteRowDisappears() async throws {
+        let saved = entry(try write("Original"), version: 1)
+        store.accept(saved)
+        let preview = JournalDraft(entry: saved)
+        try store.write(preview)
+        let pending = LockedDeferredResponse()
+        MockURLProtocol.deferredHandler = { _, completion in pending.hold(completion) }
+        let deletion = Task { try await self.store.delete(preview) }
+        await pending.waitUntilPending()
+        var edited = preview
+        edited.body = "New writing"
+        try store.write(edited)
+        let response = HTTPURLResponse(url: URL(string: "https://journal.test")!, statusCode: 204, httpVersion: nil, headerFields: nil)!
+        pending.succeed(with: (response, Data()))
+        do { try await deletion.value; XCTFail("Expected local recovery") }
+        catch { XCTAssertTrue(error.localizedDescription.contains("Deleted online")) }
+        XCTAssertTrue(store.entries.isEmpty)
+        XCTAssertEqual(try store.storage.load(id: saved.id), edited)
+        do { try await store.delete(preview); XCTFail("Stale row must not erase an edit") }
+        catch APIClientError.rejected(let status, _) { XCTAssertEqual(status, 409) }
+    }
+
     func testDeletingARemotelyMissingEntryClearsItsLocalCopy() async throws {
         let original = entry(try write("Old local copy"), version: 1)
         try store.write(JournalDraft(entry: original))
