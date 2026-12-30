@@ -57,6 +57,8 @@ final class JournalEntryModel {
         return true
     }
 
+    var canPreviewDeletion: Bool { !hasUnsavedChanges && !isBusy }
+
     var isUnwritten: Bool { draft.map(isUnwritten) ?? false }
 
     private func isUnwritten(_ draft: JournalDraft) -> Bool {

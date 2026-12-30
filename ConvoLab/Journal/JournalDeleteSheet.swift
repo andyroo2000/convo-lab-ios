@@ -12,7 +12,7 @@ struct JournalDeleteSheet: View {
     var body: some View {
         JournalDialogSheet {
             Text("Delete this entry?").font(JournalDialogStyle.heading).accessibilityAddTraits(.isHeader)
-            Text("This entry will be permanently deleted. You can’t undo this action.")
+            Text(entry.expectedVersion == 0 ? "This removes the draft from this device. You can’t undo this action." : "This removes the entry and all its replies from every device. You can’t undo this action.")
             preview
             if let errorMessage { Text(errorMessage).foregroundStyle(JournalDialogStyle.destructive) }
             JournalEntryDialogActions {
@@ -45,7 +45,11 @@ struct JournalDeleteSheet: View {
         errorMessage = nil
         defer { busy = false }
         do {
-            try await store.delete(id: entry.id)
+            try await store.delete(entry)
+            dismiss()
+            onDeleted()
+        } catch let recovery as JournalDeviceRecovery {
+            store.errorMessage = recovery.localizedDescription
             dismiss()
             onDeleted()
         } catch {

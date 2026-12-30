@@ -106,7 +106,7 @@ final class JournalRenameTests: XCTestCase {
         await deferred.waitUntilPending()
         do { try await store.rename(draft, title: "New title"); XCTFail("Expected busy rejection") }
         catch APIClientError.rejected(let status, _) { XCTAssertEqual(status, 409) }
-        do { try await store.delete(id: draft.id); XCTFail("Expected busy rejection") }
+        do { try await store.delete(draft); XCTFail("Expected busy rejection") }
         catch APIClientError.rejected(let status, _) { XCTAssertEqual(status, 409) }
         XCTAssertTrue(store.busyEntryIDs.contains(draft.id))
         deferred.succeed(with: try Self.response(id: draft.id, title: "Original", version: 4))

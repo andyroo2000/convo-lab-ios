@@ -240,7 +240,7 @@ final class JournalAutomaticSyncTests: XCTestCase {
         }
         let sync = Task { await store.synchronizeDrafts() }
         await pending.waitUntilPending()
-        if delete { try await store.delete(id: second.id) }
+        if delete { try await store.delete(second) }
         else { try store.beginMutation(id: second.id) }
         let response = HTTPURLResponse(url: URL(string: "https://journal.test")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
         pending.succeed(with: (response, try JSONEncoder().encode(JournalResource(data: entry(first, version: 1)))))
@@ -250,11 +250,33 @@ final class JournalAutomaticSyncTests: XCTestCase {
         XCTAssertEqual(try store.storage.load(id: second.id) == nil, delete)
     }
 
+    func testDeviceEditDuringDeleteSurvivesAndRemoteRowDisappears() async throws {
+        let saved = entry(try write("Original"), version: 1)
+        store.accept(saved)
+        let preview = JournalDraft(entry: saved)
+        try store.write(preview)
+        let pending = LockedDeferredResponse()
+        MockURLProtocol.deferredHandler = { _, completion in pending.hold(completion) }
+        let deletion = Task { try await self.store.delete(preview) }
+        await pending.waitUntilPending()
+        var edited = preview
+        edited.body = "New writing"
+        try store.write(edited)
+        let response = HTTPURLResponse(url: URL(string: "https://journal.test")!, statusCode: 204, httpVersion: nil, headerFields: nil)!
+        pending.succeed(with: (response, Data()))
+        do { try await deletion.value; XCTFail("Expected local recovery") }
+        catch let recovery as JournalDeviceRecovery { XCTAssertTrue(recovery.localizedDescription.contains("Deleted online")) }
+        XCTAssertTrue(store.entries.isEmpty)
+        XCTAssertEqual(try store.storage.load(id: saved.id), edited)
+        do { try await store.delete(preview); XCTFail("Stale row must not erase an edit") }
+        catch APIClientError.rejected(let status, _) { XCTAssertEqual(status, 409) }
+    }
+
     func testDeletingARemotelyMissingEntryClearsItsLocalCopy() async throws {
         let original = entry(try write("Old local copy"), version: 1)
         try store.write(JournalDraft(entry: original))
         respond(["message": "Not found"], status: 404)
-        try await store.delete(id: original.id)
+        try await store.delete(JournalDraft(entry: original))
         XCTAssertNil(try store.storage.load(id: original.id))
     }
 
@@ -271,7 +293,10 @@ final class JournalAutomaticSyncTests: XCTestCase {
             XCTAssertEqual(request.httpMethod, "PUT")
             return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, acknowledged)
         }
-        try await store.delete(id: draft.id)
+        do { try await store.delete(draft); XCTFail("A newly synced version needs confirmation") }
+        catch APIClientError.rejected(let status, _) { XCTAssertEqual(status, 409) }
+        let synced = try XCTUnwrap(store.entries.first)
+        try await store.delete(JournalDraft(entry: synced))
         await fulfillment(of: [removed], timeout: 2)
         XCTAssertNil(try store.storage.load(id: draft.id))
         XCTAssertNil(try JournalSyncStorage(drafts: store.storage).load(draft.id).pending)
