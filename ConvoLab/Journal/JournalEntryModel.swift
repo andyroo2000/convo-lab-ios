@@ -8,6 +8,7 @@ final class JournalEntryModel {
     let clarification: JournalClarificationModel
     let store: JournalStore
     private var initial: JournalConversationNode?
+    private var recoveredCopy: (preview: JournalDraft, id: String)?
     private var initialDraft: JournalDraft?
     var draft: JournalDraft?
     var analysis: JournalAnalysis?
@@ -214,6 +215,35 @@ final class JournalEntryModel {
     private static func endsPolling(_ error: Error) -> Bool {
         if case APIClientError.rejected(let status, _) = error { return status == 401 || status == 409 }
         return false
+    }
+
+    func useOnline(_ entry: JournalEntry, replacing preview: JournalDraft, keepCopy: Bool) throws {
+        guard hasConflict, !isBusy, entry.id == id, preview == draft else {
+            throw APIClientError.rejected(status: 409, message: "Review both versions again before choosing.")
+        }
+        try store.beginMutation(id: id)
+        defer { store.endMutation(id: id) }
+        if keepCopy { try ensureCopy(of: preview) }
+        try store.synchronization.discardConflict(preview)
+        store.accept(entry)
+        store.refreshDrafts()
+        draft = JournalDraft(entry: entry)
+        analysis = nil
+        hasUnsavedChanges = false
+        isSavedOnDevice = false
+        isEditing = false
+        hasConflict = false
+        errorMessage = nil
+    }
+
+    private func ensureCopy(of preview: JournalDraft) throws {
+        if recoveredCopy?.preview != preview {
+            recoveredCopy = (preview, try copyAsNew())
+        }
+        guard let id = recoveredCopy?.id else { throw APIClientError.invalidResponse }
+        let local = try store.storage.load(id: id)
+        guard let saved = local ?? store.synchronization.receipts[id]?.sent,
+              saved.body == preview.body, saved.title == preview.title else { throw APIClientError.invalidResponse }
     }
 
     func copyAsNew() throws -> String {
