@@ -1,5 +1,17 @@
 import Foundation
 
+nonisolated struct JournalDeletionPreview: Codable, Sendable {
+    let version: Int
+    let revision: String
+    let replyCount: Int
+    let practiceCount: Int
+}
+
+nonisolated struct JournalDeletionPayload: Encodable, Sendable {
+    let expectedVersion: Int
+    let expectedConversationRevision: String
+}
+
 nonisolated struct JournalVersionPayload: Encodable, Sendable { let expectedVersion: Int }
 nonisolated struct JournalRevisionPayload: Encodable, Sendable {
     let analysisId: String
@@ -84,9 +96,17 @@ struct JournalService {
         try await request(path(id) + "/analysis")
     }
 
-    func delete(id: String, version: Int) async throws {
+    func deletionPreview(_ draft: JournalDraft) async throws -> JournalDeletionPreview {
+        let response: JournalResource<JournalDeletionPreview> = try await request(path(draft.id) + "/deletion-preview")
+        guard response.data.version == draft.expectedVersion else {
+            throw APIClientError.rejected(status: 409, message: "This entry changed. Reopen Contents to review the latest writing.")
+        }
+        return response.data
+    }
+
+    func delete(id: String, version: Int, revision: String) async throws {
         try checkSession()
-        try await api.request(path(id), method: "DELETE", body: JournalVersionPayload(expectedVersion: version), authorizationToken: token)
+        try await api.request(path(id), method: "DELETE", body: JournalDeletionPayload(expectedVersion: version, expectedConversationRevision: revision), authorizationToken: token)
         try checkSession()
     }
 

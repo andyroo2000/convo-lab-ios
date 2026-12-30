@@ -9,10 +9,18 @@ struct JournalDeleteSheet: View {
     @State private var busy = false
     @State private var errorMessage: String?
 
+    @State private var conversation: JournalDeletionPreview?
+
+    private var scope: String {
+        if entry.expectedVersion == 0 { return "This removes the draft from this device. You can’t undo this action." }
+        guard let conversation else { return "Check the latest conversation before deleting." }
+        return "This removes the entry from all devices, including replies (\(conversation.replyCount)) and practice sessions (\(conversation.practiceCount)). You can’t undo this action."
+    }
+
     var body: some View {
         JournalDialogSheet {
             Text("Delete this entry?").font(JournalDialogStyle.heading).accessibilityAddTraits(.isHeader)
-            Text(entry.expectedVersion == 0 ? "This removes the draft from this device. You can’t undo this action." : "This removes the entry and all its replies from every device. You can’t undo this action.")
+            Text(scope)
             preview
             if let errorMessage { Text(errorMessage).foregroundStyle(JournalDialogStyle.destructive) }
             JournalEntryDialogActions {
@@ -20,7 +28,13 @@ struct JournalDeleteSheet: View {
                 Button(busy ? "Deleting…" : "Delete entry", role: .destructive) {
                     Task { await deleteEntry() }
                 }.buttonStyle(JournalDraftButtonStyle(destructive: true))
+                    .disabled(entry.expectedVersion > 0 && conversation == nil)
             }
+        }
+        .task(id: entry.id) {
+            guard entry.expectedVersion > 0 else { return }
+            do { conversation = try await store.service.deletionPreview(entry) }
+            catch { errorMessage = error.localizedDescription }
         }
         .disabled(busy)
         .interactiveDismissDisabled(busy)
@@ -45,7 +59,7 @@ struct JournalDeleteSheet: View {
         errorMessage = nil
         defer { busy = false }
         do {
-            try await store.delete(entry)
+            try await store.delete(entry, revision: conversation?.revision)
             dismiss()
             onDeleted()
         } catch let recovery as JournalDeviceRecovery {
@@ -53,6 +67,10 @@ struct JournalDeleteSheet: View {
             dismiss()
             onDeleted()
         } catch {
+            if case APIClientError.rejected(status: 409, message: _) = error {
+                conversation = nil
+                await store.loadMore(refresh: true)
+            }
             errorMessage = error.localizedDescription
             // The row can disappear after a server delete, before device cleanup fails.
             store.errorMessage = error.localizedDescription
