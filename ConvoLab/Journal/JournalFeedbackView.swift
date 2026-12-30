@@ -22,6 +22,10 @@ struct JournalFeedbackView: View {
     var body: some View {
         if let analysis = model.analysis, let result = analysis.result {
             VStack(alignment: .leading, spacing: 0) {
+                if !nested {
+                    JournalFirstResult(owner: model.store.storage.directory.lastPathComponent, segments: result.segments)
+                        .id(model.id)
+                }
                 if version == .draft {
                     JournalEntryToolbar(version: $version, analysis: analysis, voice: voice, choosingVoice: $choosingVoice)
                     JournalPaper(draft: model.draft, reply: nested) {
@@ -44,6 +48,33 @@ struct JournalFeedbackView: View {
                         snapshotURL: model.store.storage.directory.appendingPathComponent("narrator-\(model.id).json"))
                 }
                 .onDisappear { voice.cancel() }
+        }
+    }
+}
+
+private struct JournalFirstResult: View {
+    let owner: String
+    let segments: [JournalSegment]
+    @State private var visible = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if visible {
+                Text("Draft shows your original writing. Optional suggestions are alternatives you can skip.")
+                if segments.contains(where: { $0.kind.isHighlighted }) {
+                    Text("Tap the first highlight in Draft to see why your tutor suggested a change.")
+                }
+                Text("Open Final to listen to the revised text, or reply to your tutor below. Adjust feedback for new entries in Tutor preferences.")
+                Button("Got it") { visible = false }.buttonStyle(.bordered)
+            }
+        }
+        .font(.callout)
+        .padding(.vertical, visible ? 12 : 0)
+        .onAppear {
+            let key = "journal.feedbackIntro.\(owner)"
+            guard !UserDefaults.standard.bool(forKey: key) else { return }
+            visible = true
+            UserDefaults.standard.set(true, forKey: key)
         }
     }
 }
