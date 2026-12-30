@@ -19,13 +19,17 @@ struct JournalFeedbackView: View {
         self.knownKanji = knownKanji
         _document = State(initialValue: JournalDocumentModel(entry: model))
     }
+    @ViewBuilder private func introduction(_ result: JournalFeedback) -> some View {
+        if !nested {
+            JournalFirstResult(owner: model.store.storage.directory.lastPathComponent, segments: result.segments)
+                .id(model.id)
+        }
+    }
+
     var body: some View {
         if let analysis = model.analysis, let result = analysis.result {
             VStack(alignment: .leading, spacing: 0) {
-                if !nested {
-                    JournalFirstResult(owner: model.store.storage.directory.lastPathComponent, segments: result.segments)
-                        .id(model.id)
-                }
+                introduction(result)
                 if version == .draft {
                     JournalEntryToolbar(version: $version, analysis: analysis, voice: voice, choosingVoice: $choosingVoice)
                     JournalPaper(draft: model.draft, reply: nested) {
@@ -66,8 +70,11 @@ private struct JournalFirstResult: View {
                 }
                 Text("Open Final to listen to the revised text, or reply to your tutor below. Adjust feedback for new entries in Tutor preferences.")
                 Button("Got it") { visible = false }.buttonStyle(.bordered)
+                    .accessibilityLabel("Dismiss feedback guide")
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .contain)
         .font(.callout)
         .padding(.vertical, visible ? 12 : 0)
         .onAppear {
