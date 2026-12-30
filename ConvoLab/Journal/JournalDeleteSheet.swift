@@ -9,6 +9,7 @@ struct JournalDeleteSheet: View {
     @State private var busy = false
     @State private var errorMessage: String?
 
+    @State private var retry = 0
     @State private var conversation: JournalDeletionPreview?
 
     private var scope: String {
@@ -23,6 +24,13 @@ struct JournalDeleteSheet: View {
             Text(scope)
             preview
             if let errorMessage { Text(errorMessage).foregroundStyle(JournalDialogStyle.destructive) }
+            if entry.expectedVersion > 0 && conversation == nil {
+                if errorMessage == nil {
+                    ProgressView("Checking conversation…")
+                } else {
+                    Button("Check conversation again") { retry += 1 }
+                }
+            }
             JournalEntryDialogActions {
                 Button("Keep entry", role: .cancel) { dismiss() }.buttonStyle(JournalDraftButtonStyle(sage: false))
                 Button(busy ? "Deleting…" : "Delete entry", role: .destructive) {
@@ -31,10 +39,17 @@ struct JournalDeleteSheet: View {
                     .disabled(entry.expectedVersion > 0 && conversation == nil)
             }
         }
-        .task(id: entry.id) {
+        .task(id: "\(entry.id):\(retry)") {
             guard entry.expectedVersion > 0 else { return }
-            do { conversation = try await store.service.deletionPreview(entry) }
-            catch { errorMessage = error.localizedDescription }
+            errorMessage = nil
+            do {
+                let result = try await store.service.deletionPreview(entry)
+                if !Task.isCancelled { conversation = result }
+            } catch {
+                if Task.isCancelled || error is CancellationError { return }
+                if (error as? URLError)?.code == .cancelled { return }
+                errorMessage = error.localizedDescription
+            }
         }
         .disabled(busy)
         .interactiveDismissDisabled(busy)

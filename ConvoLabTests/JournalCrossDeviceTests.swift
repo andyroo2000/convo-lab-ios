@@ -115,6 +115,18 @@ final class JournalCrossDeviceTests: XCTestCase {
         XCTAssertNil(try store.storage.load(id: original.id))
     }
 
+    func testMissingConversationRevisionNeverDeletesRemoteEntry() async throws {
+        let original = entry()
+        store.accept(original)
+        MockURLProtocol.handler = { _ in
+            XCTFail("Missing revision must not send DELETE")
+            throw URLError(.cancelled)
+        }
+        do { try await store.delete(JournalDraft(entry: original)); XCTFail("Expected a preview requirement") }
+        catch APIClientError.rejected(let status, _) { XCTAssertEqual(status, 409) }
+        XCTAssertEqual(store.entries, [original])
+    }
+
     func testConversationRevisionIsPinnedAcrossRemoteConflict() async throws {
         let original = entry()
         let draft = JournalDraft(entry: original)
