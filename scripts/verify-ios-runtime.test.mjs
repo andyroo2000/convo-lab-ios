@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { verifyJournalAssets } from "./verify-journal-assets.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -38,4 +40,27 @@ test("rejects a runtime path whose required framework is absent", () => {
   const { app, framework } = buildApp("MissingFramework", true);
   rmSync(framework);
   assert.throws(() => verifyRuntimeFrameworks(app), /Missing embedded runtime framework/);
+});
+
+test("a release archive needs the Journal script, verified model and both dictionaries", () => {
+  const app = join(root, "Typing.app");
+  const engine = join(app, "JournalTypingEngine_PlaygroundEngine.bundle");
+  const bundle = join(app, "JournalTypingEngine_KanaKanjiConverterModuleWithDefaultDictionary.bundle");
+  const hash = createHash("sha256").update("model").digest("hex");
+  const check = () => verifyJournalAssets(app, hash);
+  mkdirSync(engine, { recursive: true });
+  assert.throws(check, /journal-native.js/);
+  writeFileSync(join(app, "journal-native.js"), "void 0");
+  assert.throws(check, /model.gguf/);
+  writeFileSync(join(engine, "model.gguf"), "broken");
+  assert.throws(check, /checksum/);
+  writeFileSync(join(engine, "model.gguf"), "model");
+  for (const name of ["Dictionary", "EmojiDictionary"]) {
+    const folder = join(bundle, name);
+    assert.throws(check, new RegExp(name));
+    mkdirSync(folder, { recursive: true });
+    assert.throws(check, /Empty Journal/);
+    writeFileSync(join(folder, "data"), "fixture");
+  }
+  assert.doesNotThrow(check);
 });
