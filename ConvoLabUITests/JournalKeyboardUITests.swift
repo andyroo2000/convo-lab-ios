@@ -15,7 +15,12 @@ final class JournalKeyboardUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("My own keyboard.")
+        let completed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "My own keyboard."), object: field
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [completed], timeout: 5), .completed)
         XCTAssertEqual(field.value as? String, "My own keyboard.")
+        XCTAssertFalse(app.staticTexts["What did you do this morning?"].exists)
         app.terminate()
         let reopened = openJournal(onboarding: false)
         XCTAssertFalse(reopened.buttons["JournalKeyboardConfirm"].exists)

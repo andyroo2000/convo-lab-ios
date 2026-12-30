@@ -4,6 +4,7 @@ struct JournalEntryForm: View {
     let model: JournalEntryModel
     var onClose: (() -> Void)? = nil
     var showActions = true
+    @State private var dismissedPrompt: String?
 
     private var exceedsLimit: Bool {
         (model.draft?.body.unicodeScalars.count ?? 0) > 20_000 || (model.draft?.title?.unicodeScalars.count ?? 0) > 255
@@ -19,6 +20,15 @@ struct JournalEntryForm: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             JournalDraftSyncStatus(status: model.syncStatus)
+            if let draft = model.draft, draft.expectedVersion == 0, draft.body.isEmpty, dismissedPrompt != draft.id {
+                HStack {
+                    Text("What did you do this morning?")
+                    Spacer()
+                    Button("Dismiss") { dismissedPrompt = draft.id }
+                        .frame(minHeight: 44)
+                        .accessibilityLabel("Dismiss writing idea")
+                }.font(.subheadline)
+            }
             if exceedsLimit {
                 Text("Keep the entry within 20,000 characters. Your full text is saved on this device.")
                     .font(.footnote).foregroundStyle(.red)
