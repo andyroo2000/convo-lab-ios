@@ -4,6 +4,7 @@ struct JournalEntryForm: View {
     let model: JournalEntryModel
     var onClose: (() -> Void)? = nil
     var showActions = true
+    @State private var dismissedPrompt: String?
 
     private var exceedsLimit: Bool {
         (model.draft?.body.unicodeScalars.count ?? 0) > 20_000 || (model.draft?.title?.unicodeScalars.count ?? 0) > 255
@@ -11,6 +12,14 @@ struct JournalEntryForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            if let draft = model.draft, draft.expectedVersion == 0, draft.body.isEmpty, dismissedPrompt != draft.id {
+                HStack {
+                    Text("What did you do this morning?")
+                    Spacer()
+                    Button("Dismiss") { dismissedPrompt = draft.id }
+                        .frame(minHeight: 44)
+                }.font(.subheadline)
+            }
             JournalPaper(draft: model.draft, writing: true) {
                 JournalWritingField(text: writingBinding(), label: "Journal entry", requestChoice: model.draft != nil)
             }
