@@ -24,13 +24,7 @@ struct JournalDeleteSheet: View {
             Text(scope)
             preview
             if let errorMessage { Text(errorMessage).foregroundStyle(JournalDialogStyle.destructive) }
-            if entry.expectedVersion > 0 && conversation == nil {
-                if errorMessage == nil {
-                    ProgressView("Checking conversation…")
-                } else {
-                    Button("Check conversation again") { retry += 1 }
-                }
-            }
+            previewStatus
             JournalEntryDialogActions {
                 Button("Keep entry", role: .cancel) { dismiss() }.buttonStyle(JournalDraftButtonStyle(sage: false))
                 Button(busy ? "Deleting…" : "Delete entry", role: .destructive) {
@@ -40,21 +34,41 @@ struct JournalDeleteSheet: View {
             }
         }
         .task(id: "\(entry.id):\(retry)") {
-            guard entry.expectedVersion > 0 else { return }
-            errorMessage = nil
-            do {
-                let result = try await store.service.deletionPreview(entry)
-                if !Task.isCancelled { conversation = result }
-            } catch {
-                if Task.isCancelled || error is CancellationError { return }
-                if (error as? URLError)?.code == .cancelled { return }
-                errorMessage = error.localizedDescription
-            }
+            await loadPreview()
         }
         .disabled(busy)
         .interactiveDismissDisabled(busy)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("JournalDeleteConfirmation")
+    }
+
+    @ViewBuilder private var previewStatus: some View {
+        if entry.expectedVersion > 0 && conversation == nil {
+            if errorMessage == nil {
+                ProgressView("Checking conversation…")
+            } else {
+                Button("Check conversation again") { retry += 1 }
+            }
+        }
+    }
+
+    private func loadPreview() async {
+        guard entry.expectedVersion > 0 else { return }
+        errorMessage = nil
+        do {
+            let result = try await store.service.deletionPreview(entry)
+            if !Task.isCancelled { conversation = result }
+        } catch {
+            if Task.isCancelled || error is CancellationError { return }
+            if (error as? URLError)?.code == .cancelled { return }
+            if case APIClientError.rejected(status: 409, message: _) = error {
+                await store.loadMore(refresh: true)
+                store.errorMessage = "The entry changed. Review the latest writing in Contents before deleting."
+                dismiss()
+                return
+            }
+            errorMessage = error.localizedDescription
+        }
     }
 
     private var preview: some View {
