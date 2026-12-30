@@ -22,7 +22,7 @@ final class JournalEntryModel {
     private var hasUnsavedChanges = false
 
     init(id: String, store: JournalStore, initial: JournalConversationNode? = nil, initialDraft: JournalDraft? = nil) {
-        clarification = JournalClarificationModel(service: store.service)
+        clarification = JournalClarificationModel(service: store.service, storage: store.storage)
         self.id = id; self.store = store; self.initial = initial
         self.initialDraft = initialDraft
     }

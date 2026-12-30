@@ -20,6 +20,29 @@ final class JournalClarificationTests: XCTestCase {
         MockURLProtocol.deferredHandler = nil
     }
 
+    func testCustomWritingReturnsAfterBackAndClearsAfterAcceptance() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = JournalDraftStorage(userID: 1, root: root)
+        let model = JournalClarificationModel(service: JournalService(api: api), storage: storage)
+        defer { model.cancel() }
+        respond("waiting", question: "Who?")
+        let first = Task { await model.begin(entry) }
+        try await waitUntil { model.state?.question != nil && !model.busy }
+        model.storeCustomAnswer("父です")
+        model.cancel()
+        _ = await first.value
+        let second = Task { await model.begin(entry) }
+        try await waitUntil { model.state?.question != nil && !model.busy }
+        XCTAssertEqual(model.customAnswer(), "父です")
+        respond("waiting", question: "When?")
+        model.answer("父です")
+        try await waitUntil { model.state?.question?.prompt == "When?" && !model.busy }
+        XCTAssertEqual(model.customAnswer(), "")
+        model.cancel()
+        _ = await second.value
+    }
+
     func testQuestionsReplaceEachOtherBeforeResolving() async throws {
         respond("waiting", question: "Who was driving?")
         let model = JournalClarificationModel(service: JournalService(api: api))

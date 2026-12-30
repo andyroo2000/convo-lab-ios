@@ -16,7 +16,37 @@ final class JournalClarificationModel {
     private(set) var state: JournalClarification?
     private(set) var errorMessage: String?
 
-    init(service: JournalService) { self.service = service }
+    private let storage: JournalDraftStorage?
+    init(service: JournalService, storage: JournalDraftStorage? = nil) {
+        self.service = service
+        self.storage = storage
+    }
+
+    private var answerFile: URL? {
+        guard let entry, let state, let storage, let question = state.question else { return nil }
+        let root = entry.rootEntryId ?? entry.id
+        guard [root, state.id, question.id].allSatisfy({ ClientIdentifier.isULID($0) }) else { return nil }
+        return storage.directory.appending(path: "answers/\(root.lowercased())/meaning-\(state.id)-\(state.sourceVersion)-\(question.id).txt")
+    }
+
+    func customAnswer() -> String {
+        guard let file = answerFile else { return "" }
+        return (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+    }
+
+    func storeCustomAnswer(_ value: String) {
+        guard let file = answerFile else { return }
+        do {
+            try service.checkSession()
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(value.utf8).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch { errorMessage = "Copy your answer before leaving. Device storage is unavailable." }
+    }
+
+    private func clearAcceptedAnswer() {
+        if pendingAnswer != nil, let file = answerFile { try? FileManager.default.removeItem(at: file) }
+        pendingAnswer = nil
+    }
 
     func begin(_ entry: JournalEntry) async -> String? {
         guard !active else { return nil }
@@ -83,7 +113,7 @@ final class JournalClarificationModel {
             do {
                 let first = try await operation()
                 guard generation == epoch else { return }
-                pendingAnswer = nil
+                clearAcceptedAnswer()
                 try await receive(first, epoch: epoch)
             } catch is CancellationError { }
             catch {
