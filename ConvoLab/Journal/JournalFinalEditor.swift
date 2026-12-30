@@ -4,6 +4,7 @@ struct JournalFinalEditor: View {
     let document: JournalDocumentModel
     let paperReply: Bool
     let close: () -> Void
+    @Environment(\.scenePhase) private var phase
     @State private var edit: JournalFinalEdit
 
     init(document: JournalDocumentModel, analysis: JournalAnalysis, paperReply: Bool, close: @escaping () -> Void) {
@@ -29,7 +30,7 @@ struct JournalFinalEditor: View {
             }
             HStack {
                 Spacer(minLength: 0)
-                Button("Cancel") { if edit.clear() { close() } }.buttonStyle(JournalDraftButtonStyle(sage: false))
+                Button("Cancel") { edit.finish(document); close() }.buttonStyle(JournalDraftButtonStyle(sage: false))
                 Button("Save changes") {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                     Task { if await edit.save(document) { close() } }
@@ -38,6 +39,8 @@ struct JournalFinalEditor: View {
             }.disabled(document.disabled)
             if edit.text.utf16.count > 30_000 { Text("Keep your final text under 30,000 characters.").foregroundStyle(.red) }
         }
+        .onDisappear { edit.flush() }
+        .onChange(of: phase) { if phase != .active { edit.flush() } }
     }
 }
 
@@ -45,7 +48,27 @@ struct JournalFinalEditor: View {
 @Observable
 final class JournalFinalEdit {
     nonisolated deinit {}
-    var text: String { didSet { preserve() } }
+    var text: String { didSet { scheduleWrite() } }
+    private var pending: Task<Void, Never>?
+    private func scheduleWrite() {
+        guard file != nil, !stale else { return }
+        pending?.cancel()
+        pending = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+            if !Task.isCancelled { self?.flush() }
+        }
+    }
+    func flush() {
+        guard let pending else { return }
+        pending.cancel()
+        self.pending = nil
+        preserve()
+    }
+    func finish(_ document: JournalDocumentModel) {
+        pending?.cancel()
+        pending = nil
+        if !clear() { document.entry.errorMessage = "A previous Final edit may still be stored on this device." }
+    }
     private var file: URL?
     private(set) var stale = false
     private var failed = false
@@ -102,9 +125,11 @@ final class JournalFinalEdit {
 
     func save(_ document: JournalDocumentModel) async -> Bool {
         guard canSave, let revision, !document.disabled else { return false }
-        if text == original { return clear() }
+        flush()
+        if text == original { finish(document); return true }
         // Keep the opening revision even if a failed save refreshes the surrounding entry.
         guard await document.save(.init(analysisId: analysisID, expectedRevision: revision, text: text)) else { return false }
-        return clear()
+        finish(document)
+        return true
     }
 }

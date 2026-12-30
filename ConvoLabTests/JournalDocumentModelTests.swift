@@ -44,6 +44,7 @@ final class JournalDocumentModelTests: XCTestCase {
         let analysis = try XCTUnwrap(entry.analysis)
         let edit = JournalFinalEdit(analysis: analysis, entry: entry)
         edit.text = "今朝の散歩"
+        edit.flush()
         XCTAssertEqual(JournalFinalEdit(analysis: analysis, entry: entry).text, edit.text)
         entry.analysis?.replyRevision = 8
         let changed = JournalFinalEdit(analysis: try XCTUnwrap(entry.analysis), entry: entry)
@@ -51,6 +52,17 @@ final class JournalDocumentModelTests: XCTestCase {
         XCTAssertFalse(changed.canSave)
         XCTAssertEqual(changed.text, edit.text)
         try entry.store.storage.discardAnswers(id: entry.id)
+        XCTAssertEqual(JournalFinalEdit(analysis: analysis, entry: entry).text, "Edited")
+    }
+
+    func testCancellingFinalEditRetiresPendingWrites() throws {
+        let analysis = try XCTUnwrap(entry.analysis)
+        let edit = JournalFinalEdit(analysis: analysis, entry: entry)
+        edit.text = "一"
+        edit.flush()
+        edit.text = "二"
+        edit.finish(JournalDocumentModel(entry: entry))
+        edit.flush()
         XCTAssertEqual(JournalFinalEdit(analysis: analysis, entry: entry).text, "Edited")
     }
 
