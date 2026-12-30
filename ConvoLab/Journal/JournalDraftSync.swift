@@ -94,8 +94,8 @@ final class JournalDraftSync {
               try drafts.load(id: id) == draft else {
             throw APIClientError.rejected(status: 409, message: "The device copy changed or is still syncing. Review it again.")
         }
-        try drafts.discard(draft)
         try clear(id)
+        try drafts.discard(draft)
     }
 
     func clear(_ id: String) throws {

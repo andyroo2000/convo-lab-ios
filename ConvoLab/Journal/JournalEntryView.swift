@@ -90,22 +90,23 @@ private struct JournalEntryScreen: View {
     }
     private var pollingKey: String { "\(model.analysis?.id ?? ""):\(model.analysis?.status.rawValue ?? ""):\(model.analysis?.pendingReplyId ?? "")" }
 
+    @ViewBuilder private var conflictActions: some View {
+        if model.hasConflict {
+            Button("Review latest version") { comparing = model.draft }
+            Button("Save as a new entry") {
+                do { copiedID = try model.copyAsNew() }
+                catch { model.errorMessage = "Could not preserve a separate copy. Keep this entry open." }
+            }
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 if let message = model.errorMessage {
                     Text(message).font(.footnote).foregroundStyle(.red)
                 }
-                if model.hasConflict {
-                    Button("Review latest version") { comparing = model.draft }
-                        .sheet(item: $comparing) { preview in
-                            JournalConflictSheet(model: model, preview: preview)
-                        }
-                    Button("Save as a new entry") {
-                        do { copiedID = try model.copyAsNew() }
-                        catch { model.errorMessage = "Could not preserve a separate copy. Keep this entry open." }
-                    }
-                }
+                conflictActions
                 if model.missingEntry {
                     JournalMissingEntryView()
                 } else if model.clarification.active {
@@ -156,6 +157,9 @@ private struct JournalEntryScreen: View {
         }
         .onChange(of: model.store.synchronization.revision) { _, _ in model.reconcileSync() }
         .task(id: pollingKey) { await model.poll() }
+        .sheet(item: $comparing, onDismiss: { comparing = nil }) { preview in
+            JournalConflictSheet(model: model, preview: preview)
+        }
         .navigationDestination(item: $copiedID) { id in
             JournalEntryView(id: id, store: model.store, knownKanji: knownKanji)
         }

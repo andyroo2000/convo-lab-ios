@@ -8,6 +8,7 @@ final class JournalEntryModel {
     let clarification: JournalClarificationModel
     let store: JournalStore
     private var initial: JournalConversationNode?
+    private var recoveredCopy: (preview: JournalDraft, id: String)?
     private var initialDraft: JournalDraft?
     var draft: JournalDraft?
     var analysis: JournalAnalysis?
@@ -220,11 +221,7 @@ final class JournalEntryModel {
         }
         try store.beginMutation(id: id)
         defer { store.endMutation(id: id) }
-        if keepCopy {
-            let copyID = try copyAsNew()
-            guard let saved = try store.storage.load(id: copyID), saved.body == preview.body,
-                  saved.title == preview.title else { throw APIClientError.invalidResponse }
-        }
+        if keepCopy { try ensureCopy(of: preview) }
         try store.synchronization.discardConflict(preview)
         store.accept(entry)
         store.refreshDrafts()
@@ -235,6 +232,16 @@ final class JournalEntryModel {
         isEditing = false
         hasConflict = false
         errorMessage = nil
+    }
+
+    private func ensureCopy(of preview: JournalDraft) throws {
+        if recoveredCopy?.preview != preview {
+            recoveredCopy = (preview, try copyAsNew())
+        }
+        guard let id = recoveredCopy?.id else { throw APIClientError.invalidResponse }
+        let local = try store.storage.load(id: id)
+        guard let saved = local ?? store.synchronization.receipts[id]?.sent,
+              saved.body == preview.body, saved.title == preview.title else { throw APIClientError.invalidResponse }
     }
 
     func copyAsNew() throws -> String {

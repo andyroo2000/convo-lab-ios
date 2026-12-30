@@ -96,6 +96,25 @@ final class JournalCrossDeviceTests: XCTestCase {
         XCTAssertFalse(model.hasConflict)
     }
 
+    func testPendingSaveBlocksDiscardWithoutCreatingDuplicateCopiesOnRetry() async throws {
+        let original = entry()
+        let local = JournalDraft(entry: original)
+        try store.write(local)
+        let model = JournalEntryModel(id: original.id, store: store)
+        await model.load()
+        model.hasConflict = true
+        let checkpoints = JournalSyncStorage(drafts: store.storage)
+        try checkpoints.save(JournalSyncCheckpoint(pending: local), id: original.id)
+        for _ in 0..<2 {
+            XCTAssertThrowsError(try model.useOnline(original, replacing: local, keepCopy: true))
+            XCTAssertEqual(store.drafts.count, 2)
+        }
+        try checkpoints.save(JournalSyncCheckpoint(pending: local, rejection: 409), id: original.id)
+        try model.useOnline(original, replacing: local, keepCopy: false)
+        XCTAssertEqual(store.drafts.count, 1)
+        XCTAssertNil(try store.storage.load(id: original.id))
+    }
+
     private func verifyRecovery(status: Int) async throws {
         let original = entry()
         var local = JournalDraft(entry: original)
