@@ -15,7 +15,6 @@ struct StudySessionView: View {
     let lessonCohortID: String?
     let allowsLessonDismissal: Bool
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appModeDestination) private var appModeDestination
 
@@ -772,16 +771,16 @@ struct StudySessionView: View {
     }
 
     private func gradeButtons(card: StudyCard) -> some View {
-        LazyVGrid(columns: Array(
-            repeating: GridItem(.flexible(), spacing: 8),
-            count: dynamicTypeSize.isAccessibilitySize ? 2 : 4
-        ), spacing: 8) {
-            gradeButton("Again", rating: .again, card: card)
-            gradeButton("Hard", rating: .hard, card: card)
-            gradeButton("Good", rating: .good, card: card)
-            gradeButton("Easy", rating: .easy, card: card)
+        StudyGradeButtons(selected: selectedGrade) { rating in
+            submitGrade(rating, card: card)
         }
-        .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? 480 : 316)
+        .disabled(
+            selectedGrade != nil
+                || !submittingReviewCardIDs.isEmpty
+                || submittingCardActionIDs.contains(card.id)
+                || isUndoing
+                || store.masteryAnimation != nil
+        )
     }
 
     private func reviewActionsMenu(card: StudyCard) -> some View {
@@ -855,29 +854,6 @@ struct StudySessionView: View {
             }
             submittingCardActionIDs.remove(card.id)
         }
-    }
-
-    private func gradeButton(
-        _ title: String,
-        rating: ReviewRating,
-        card: StudyCard
-    ) -> some View {
-        Button {
-            submitGrade(rating, card: card)
-        } label: {
-            Text(title).frame(maxWidth: .infinity)
-        }
-        .accessibilityLabel(Text(title))
-        .accessibilityAddTraits(selectedGrade == rating ? .isSelected : [])
-        .buttonStyle(StudyWashiGradeButtonStyle(rating: rating, selected: selectedGrade == rating))
-        .frame(maxWidth: .infinity)
-        .disabled(
-            selectedGrade != nil
-                || !submittingReviewCardIDs.isEmpty
-                || submittingCardActionIDs.contains(card.id)
-                || isUndoing
-                || store.masteryAnimation != nil
-        )
     }
 
     private var repeatsMisses: Bool { practiceMode || mode == .lessons }
