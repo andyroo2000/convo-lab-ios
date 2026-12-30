@@ -1,5 +1,11 @@
 import Foundation
 
+struct JournalDeviceRecovery: LocalizedError {
+    nonisolated var errorDescription: String? {
+        "Deleted online. Device drafts were kept. Copy your writing before clearing this device."
+    }
+}
+
 @Observable
 final class JournalStore {
     // Avoid the Swift 6.2 isolated-deinit runtime path; no actor work is needed here.
@@ -127,7 +133,7 @@ final class JournalStore {
     private func protectUnsentReplies(_ id: String) throws {
         let listing = try storage.list()
         guard listing.unreadableCount == 0 else {
-            throw APIClientError.rejected(status: 409, message: "Recover unreadable drafts before deleting this conversation.")
+            throw APIClientError.rejected(status: 409, message: "Recover unreadable drafts on this device before deleting any online conversation.")
         }
         if listing.drafts.contains(where: { $0.rootEntryId == id && !$0.body.isEmpty }) {
             throw APIClientError.rejected(status: 409, message: "Save or copy your unsent replies before deleting this entry.")
@@ -151,7 +157,7 @@ final class JournalStore {
                 try protectUnsentReplies(id)
             } catch {
                 refreshDrafts()
-                throw APIClientError.rejected(status: 409, message: "Deleted online. Device drafts were kept. Copy your writing before clearing this device.")
+                throw JournalDeviceRecovery()
             }
         }
         do {

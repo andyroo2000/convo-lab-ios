@@ -48,6 +48,10 @@ struct JournalDeleteSheet: View {
             try await store.delete(entry)
             dismiss()
             onDeleted()
+        } catch let recovery as JournalDeviceRecovery {
+            store.errorMessage = recovery.localizedDescription
+            dismiss()
+            onDeleted()
         } catch {
             errorMessage = error.localizedDescription
             // The row can disappear after a server delete, before device cleanup fails.

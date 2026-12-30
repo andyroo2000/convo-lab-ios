@@ -265,7 +265,7 @@ final class JournalAutomaticSyncTests: XCTestCase {
         let response = HTTPURLResponse(url: URL(string: "https://journal.test")!, statusCode: 204, httpVersion: nil, headerFields: nil)!
         pending.succeed(with: (response, Data()))
         do { try await deletion.value; XCTFail("Expected local recovery") }
-        catch { XCTAssertTrue(error.localizedDescription.contains("Deleted online")) }
+        catch let recovery as JournalDeviceRecovery { XCTAssertTrue(recovery.localizedDescription.contains("Deleted online")) }
         XCTAssertTrue(store.entries.isEmpty)
         XCTAssertEqual(try store.storage.load(id: saved.id), edited)
         do { try await store.delete(preview); XCTFail("Stale row must not erase an edit") }

@@ -19,7 +19,14 @@ struct JournalDraftCloseSheet: View {
             Text("Your writing is saved automatically. You can come back and finish it later.")
                 .font(.custom("CrimsonPro-Regular", size: 20, relativeTo: .body)).multilineTextAlignment(.leading)
             Button("Keep draft & close") { keepDraft() }.buttonStyle(JournalDraftButtonStyle())
-            Button("Delete draft", role: .destructive) { deleting = model.draft }.buttonStyle(JournalDraftButtonStyle(sage: false, destructive: true))
+            Button("Delete draft", role: .destructive) {
+                // change() persists synchronously. A failed write must never replace a newer device draft.
+                guard model.canPreviewDeletion else {
+                    error = "Copy your unsaved writing before closing. The device copy could not be updated."
+                    return
+                }
+                deleting = model.draft
+            }.buttonStyle(JournalDraftButtonStyle(sage: false, destructive: true))
             if busy { ProgressView() }
             if let error { Text(error).foregroundStyle(.red).font(.footnote) }
         }.disabled(busy).interactiveDismissDisabled(busy)
