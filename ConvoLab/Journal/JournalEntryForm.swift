@@ -12,18 +12,19 @@ struct JournalEntryForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            JournalPaper(draft: model.draft, writing: true) {
+                JournalWritingField(text: writingBinding(), label: "Journal entry", requestChoice: model.draft != nil)
+            }
+            JournalDraftSyncStatus(status: model.syncStatus)
             if let draft = model.draft, draft.expectedVersion == 0, draft.body.isEmpty, dismissedPrompt != draft.id {
                 HStack {
                     Text("What did you do this morning?")
                     Spacer()
                     Button("Dismiss") { dismissedPrompt = draft.id }
                         .frame(minHeight: 44)
+                        .accessibilityLabel("Dismiss writing idea")
                 }.font(.subheadline)
             }
-            JournalPaper(draft: model.draft, writing: true) {
-                JournalWritingField(text: writingBinding(), label: "Journal entry", requestChoice: model.draft != nil)
-            }
-            JournalDraftSyncStatus(status: model.syncStatus)
             if exceedsLimit {
                 Text("Keep the entry within 20,000 characters. Your full text is saved on this device.")
                     .font(.footnote).foregroundStyle(.red)
