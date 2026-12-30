@@ -61,13 +61,20 @@ private struct JournalClarificationChoices: View {
                     .background(.white, in: .rect(cornerRadius: 12))
                     .overlay { RoundedRectangle(cornerRadius: 12).stroke(JournalDialogStyle.border) }
                     .padding(.top, 14).padding(.bottom, 6).focused($writing)
-                    .onChange(of: custom) { custom = String(custom.prefix(2000)) }
+                    .onChange(of: custom) {
+                        custom = String(custom.prefix(2000))
+                        model.storeCustomAnswer(custom)
+                    }
             }
             Button("Answer") { writing = false; model.answer(answer) }
                 .buttonStyle(JournalDraftButtonStyle())
                 .disabled(answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }.disabled(model.busy || !model.canRetry)
-            .onAppear { questionFocused = true }
+            .onAppear {
+                questionFocused = true
+                custom = model.customAnswer()
+                if !custom.isEmpty { selection = question.choices.count }
+            }
     }
 
     private func option(_ title: String, index: Int) -> some View {

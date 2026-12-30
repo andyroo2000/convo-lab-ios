@@ -13,7 +13,7 @@ final class JournalConversationAnswer {
     var errorMessage: String?
 
     init(entry: JournalEntryModel, rootID: String, analysisID: String) {
-        clarification = JournalClarificationModel(service: entry.store.service)
+        clarification = JournalClarificationModel(service: entry.store.service, storage: entry.store.storage)
         self.entry = entry
         file = entry.store.storage.directory.appending(path: "answers/\(rootID)/\(analysisID)-conversation.json")
         do {
