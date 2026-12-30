@@ -2,10 +2,11 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-const modelHash = "501f605d088f5b988791a00ae19ed46985ed7c48144f364b2f3f1f951c9b2083";
+export const modelHash = "501f605d088f5b988791a00ae19ed46985ed7c48144f364b2f3f1f951c9b2083";
 
 function requireFile(path) {
-  if (!statSync(path, { throwIfNoEntry: false })?.isFile() || !statSync(path).size) {
+  const file = statSync(path, { throwIfNoEntry: false });
+  if (!file?.isFile() || !file.size) {
     throw Error(`Missing or empty Journal typing asset: ${path}`);
   }
 }
@@ -18,6 +19,9 @@ function resourceBundle(app, target) {
 
 function requireDictionary(bundle, name) {
   const path = join(bundle, name);
+  if (!statSync(path, { throwIfNoEntry: false })?.isDirectory()) {
+    throw Error(`Missing Journal typing dictionary: ${path}`);
+  }
   const files = readdirSync(path, { recursive: true, withFileTypes: true });
   if (!files.some(file => file.isFile() && !file.name.startsWith("."))) {
     throw Error(`Empty Journal typing dictionary: ${path}`);

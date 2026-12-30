@@ -55,9 +55,11 @@ test("a release archive needs the Journal script, verified model and both dictio
   writeFileSync(join(engine, "model.gguf"), "broken");
   assert.throws(check, /checksum/);
   writeFileSync(join(engine, "model.gguf"), "model");
+  assert.throws(check, /Expected one resource bundle for KanaKanji/);
+  mkdirSync(bundle);
   for (const name of ["Dictionary", "EmojiDictionary"]) {
     const folder = join(bundle, name);
-    assert.throws(check, new RegExp(name));
+    assert.throws(check, new RegExp(`Missing Journal typing dictionary: .*/${name}$`));
     mkdirSync(folder, { recursive: true });
     assert.throws(check, /Empty Journal/);
     writeFileSync(join(folder, "data"), "fixture");
