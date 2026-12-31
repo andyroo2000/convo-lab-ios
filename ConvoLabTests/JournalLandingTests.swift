@@ -3,6 +3,23 @@ import XCTest
 
 @MainActor
 final class JournalLandingTests: XCTestCase {
+    func testFeedbackGuideAppearsOncePerOwnerAndSkipsNestedReplies() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertFalse(JournalFeedbackGuide.begin(owner: "1", nested: true, defaults: defaults))
+        XCTAssertTrue(JournalFeedbackGuide.begin(owner: "1", nested: false, defaults: defaults))
+        XCTAssertFalse(JournalFeedbackGuide.begin(owner: "1", nested: false, defaults: defaults))
+        XCTAssertTrue(JournalFeedbackGuide.begin(owner: "2", nested: false, defaults: defaults))
+    }
+
+    func testFeedbackGuideOnlyPointsToAvailableHighlights() {
+        let correction = JournalSegment(text: "本", reading: "本[ほん]", kind: .correction,
+            suggestion: nil, suggestionReading: nil, explanation: nil, explanationReading: nil)
+        XCTAssertFalse(JournalFeedbackGuide.hasHighlight([]))
+        XCTAssertTrue(JournalFeedbackGuide.hasHighlight([correction]))
+    }
+
     func testTodayIncludesCompletedAndLocalEntriesButNotOldEntriesOrAnswers() {
         let completed = JournalEntry(id: "a", body: "Completed", entryDate: "2026-11-16", version: 3, createdAt: "now", updatedAt: "now")
         var local = JournalDraft(id: "b", title: nil, body: "Unfinished", entryDate: "2026-11-16", expectedVersion: 0, editID: "edit")
