@@ -55,7 +55,8 @@ final class JournalDocumentModelTests: XCTestCase {
         XCTAssertEqual(JournalFinalEdit(analysis: analysis, entry: entry).text, "Edited")
     }
 
-    func testCancellingFinalEditRetiresPendingWrites() throws {
+    // Swift 6.2 needs a task context for actor-isolated teardown (swiftlang/swift#87316).
+    func testCancellingFinalEditRetiresPendingWrites() async throws {
         let analysis = try XCTUnwrap(entry.analysis)
         let edit = JournalFinalEdit(analysis: analysis, entry: entry)
         edit.text = "一"
@@ -63,6 +64,9 @@ final class JournalDocumentModelTests: XCTestCase {
         edit.text = "二"
         edit.finish(JournalDocumentModel(entry: entry))
         edit.flush()
+        XCTAssertEqual(JournalFinalEdit(analysis: analysis, entry: entry).text, "Edited")
+        // A delayed write must not resurrect the discarded text after the 200 ms debounce.
+        try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(JournalFinalEdit(analysis: analysis, entry: entry).text, "Edited")
     }
 
