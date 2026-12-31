@@ -19,17 +19,11 @@ struct JournalFeedbackView: View {
         self.knownKanji = knownKanji
         _document = State(initialValue: JournalDocumentModel(entry: model))
     }
-    @ViewBuilder private func introduction(_ result: JournalFeedback) -> some View {
-        if !nested {
-            JournalFirstResult(owner: model.store.storage.directory.lastPathComponent, segments: result.segments)
-                .id(model.id)
-        }
-    }
-
     var body: some View {
         if let analysis = model.analysis, let result = analysis.result {
             VStack(alignment: .leading, spacing: 0) {
-                introduction(result)
+                JournalFirstResult(owner: model.store.storage.directory.lastPathComponent, nested: nested, segments: result.segments)
+                    .id(model.id)
                 if version == .draft {
                     JournalEntryToolbar(version: $version, analysis: analysis, voice: voice, choosingVoice: $choosingVoice)
                     JournalPaper(draft: model.draft, reply: nested) {
@@ -58,6 +52,7 @@ struct JournalFeedbackView: View {
 
 private struct JournalFirstResult: View {
     let owner: String
+    let nested: Bool
     let segments: [JournalSegment]
     @State private var visible = false
 
@@ -65,12 +60,12 @@ private struct JournalFirstResult: View {
         VStack(alignment: .leading, spacing: 8) {
             if visible {
                 Text("Draft shows your original writing. Optional suggestions are alternatives you can skip.")
-                if segments.contains(where: { $0.kind.isHighlighted }) {
+                if JournalFeedbackGuide.hasHighlight(segments) {
                     Text("Tap the first highlight in Draft to see why your tutor suggested a change.")
                 }
                 Text("Open Final to listen to the revised text, or reply to your tutor below. Adjust feedback for new entries in Tutor preferences.")
                 Button("Got it") { visible = false }.buttonStyle(.bordered)
-                    .accessibilityLabel("Dismiss feedback guide")
+                    .accessibilityHint("Dismisses the feedback guide")
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -78,10 +73,20 @@ private struct JournalFirstResult: View {
         .font(.callout)
         .padding(.vertical, visible ? 12 : 0)
         .onAppear {
-            let key = "journal.feedbackIntro.\(owner)"
-            guard !UserDefaults.standard.bool(forKey: key) else { return }
-            visible = true
-            UserDefaults.standard.set(true, forKey: key)
+            if JournalFeedbackGuide.begin(owner: owner, nested: nested) { visible = true }
         }
+    }
+}
+
+enum JournalFeedbackGuide {
+    static func begin(owner: String, nested: Bool, defaults: UserDefaults = .standard) -> Bool {
+        let key = "journal.feedbackIntro.\(owner)"
+        guard !nested, !defaults.bool(forKey: key) else { return false }
+        defaults.set(true, forKey: key)
+        return true
+    }
+
+    static func hasHighlight(_ segments: [JournalSegment]) -> Bool {
+        segments.contains { $0.kind.isHighlighted }
     }
 }
