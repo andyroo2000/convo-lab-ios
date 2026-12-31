@@ -18,6 +18,8 @@ struct JournalFinalEditor: View {
             JournalPaper(draft: document.entry.draft, reply: paperReply) {
                 if edit.stale {
                     Text(edit.text).textSelection(.enabled)
+                        .accessibilityLabel("Recovered Final text")
+                        .accessibilityValue(edit.text)
                 } else {
                     JournalWritingField(text: $edit.text, label: "Final text", minimumLines: 3, autofocus: true)
                         .disabled(document.disabled)
@@ -76,6 +78,7 @@ final class JournalFinalEdit {
     var notice: String {
         if failed { return "Device storage unavailable. Copy your writing before leaving." }
         if stale { return "Final changed online. Select and copy your recovered writing before Cancel discards it." }
+        if revision == nil { return "Saving is unavailable. Copy your writing before leaving." }
         if recovered { return "Recovered an unfinished edit. Cancel discards it." }
         return "Unfinished edits stay on this device. Cancel discards them."
     }
@@ -96,13 +99,13 @@ final class JournalFinalEdit {
         let root = entry.draft?.rootEntryId ?? entry.id
         guard ClientIdentifier.isULID(root), ClientIdentifier.isULID(entry.id) else { failed = true; return }
         let url = entry.store.storage.directory.appending(path: "answers/\(root.lowercased())/final-\(entry.id.lowercased()).json")
-        defer { file = url }
-        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        guard FileManager.default.fileExists(atPath: url.path) else { file = url; return }
         do {
             let saved = try JSONDecoder().decode(JournalCorrectedPayload.self, from: Data(contentsOf: url))
             stale = saved.analysisId != analysisID || saved.expectedRevision != revision
             text = saved.text
             recovered = true
+            file = url
         } catch { failed = true }
     }
 

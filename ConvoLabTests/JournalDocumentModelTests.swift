@@ -55,6 +55,29 @@ final class JournalDocumentModelTests: XCTestCase {
         XCTAssertEqual(JournalFinalEdit(analysis: analysis, entry: entry).text, "Edited")
     }
 
+    func testUnreadableFinalIsPreservedAcrossEditsAndCancellation() async throws {
+        let analysis = try XCTUnwrap(entry.analysis)
+        let id = entry.id.lowercased()
+        let file = entry.store.storage.directory.appending(path: "answers/\(id)/final-\(id).json")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let bytes = Data("unfinished".utf8)
+        try bytes.write(to: file)
+        let edit = JournalFinalEdit(analysis: analysis, entry: entry)
+        XCTAssertTrue(edit.notice.contains("Copy your writing"))
+        edit.text = "新しい文"
+        edit.flush()
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+        edit.finish(JournalDocumentModel(entry: entry))
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+    }
+
+    func testMissingRevisionDoesNotPromiseLocalRecovery() throws {
+        entry.analysis?.replyRevision = nil
+        let edit = JournalFinalEdit(analysis: try XCTUnwrap(entry.analysis), entry: entry)
+        XCTAssertFalse(edit.canSave)
+        XCTAssertTrue(edit.notice.contains("Copy your writing"))
+    }
+
     // Swift 6.2 needs a task context for actor-isolated teardown (swiftlang/swift#87316).
     func testCancellingFinalEditRetiresPendingWrites() async throws {
         let analysis = try XCTUnwrap(entry.analysis)
