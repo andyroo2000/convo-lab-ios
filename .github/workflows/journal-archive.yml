@@ -1,0 +1,42 @@
+name: Journal release archive
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/journal-archive.yml'
+      - 'scripts/prepare-japanese-input.mjs'
+      - 'scripts/verify-*.mjs'
+      - 'scripts/upload-testflight.sh'
+      - 'ConvoLab.xcodeproj/project.pbxproj'
+      - 'TypingEngine/Package.swift'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: journal-archive-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  archive:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Prepare Japanese input
+        run: node scripts/prepare-japanese-input.mjs
+      - name: Verify unsigned device archive
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/ConvoLab.xcarchive"
+          xcodebuild archive -project ConvoLab.xcodeproj -scheme ConvoLab \
+            -configuration Release -destination "generic/platform=iOS" \
+            -archivePath "$archive" CODE_SIGNING_ALLOWED=NO
+          app="$archive/Products/Applications/ConvoLab.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :APIBaseURL' "$app/Info.plist")" = "https://convo-lab.com"
+          node scripts/verify-ios-runtime.mjs "$app"
